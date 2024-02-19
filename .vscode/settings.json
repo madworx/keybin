@@ -1,0 +1,51 @@
+{
+    "gopls": {
+        "usePlaceholders": true,
+        "completeUnimported": true,
+        "ui.diagnostic.staticcheck": false,
+        "build.directoryFilters": [
+            "-.data"
+        ]
+    },
+    "go.testFlags": [
+        "-count=1",
+    ],
+    "files.watcherExclude": {
+        ".data": true
+    },
+    "files.exclude": {
+        "**/*_templ.go": true,
+        "**/__debug_bin*": true,
+        ".git": true,
+        "dist": true,
+        ".data": true,
+    },
+    "go.useLanguageServer": true,
+    "files.eol": "\n",
+    "go.lintTool": "staticcheck",
+    "go.lintOnSave": "file",
+    "editor.formatOnSaveMode": "file",
+    "editor.formatOnSave": true,
+    "editor.codeActionsOnSave": {
+        "source.organizeImports": "explicit"
+    },
+    "cSpell.words": [
+        "cheggaaa",
+        "keybin",
+        "keyfile",
+        "madworx",
+        "openpgp",
+        "templ"
+    ],
+    "[python]": {
+        "editor.defaultFormatter": "ms-python.autopep8"
+    },
+    "robot.interactiveConsole.arguments": [
+        "-d",
+        "e2e_tests/results"
+    ],
+    "robot.language-server.args": [
+        "--log-file",
+        "e2e_tests/results/robotframework-lsp.log",
+    ]
+}

@@ -1,0 +1,33 @@
+{
+  "name": "Go",
+  "dockerComposeFile": "../compose.yaml",
+  "workspaceFolder": "${localWorkspaceFolder}",
+  "service": "keybin",
+  "customizations": {
+    "vscode": {
+      "settings": {},
+      "extensions": [
+        "github.copilot",
+        "github.vscode-github-actions",
+        "golang.go",
+        "ms-azuretools.vscode-docker",
+        "ms-python.python",
+        "robocorp.robotframework-lsp",
+        "shardulm94.trailing-spaces",
+        "streetsidesoftware.code-spell-checker",
+        "a-h.templ",
+        "searKing.preview-vscode"
+      ]
+    }
+  },
+  "forwardPorts": [
+    9898
+  ],
+  "portsAttributes": {
+    "9898": {
+      "label": "Web server",
+      "onAutoForward": "notify"
+    }
+  },
+  "onCreateCommand": "sh ./install-deps.sh"
+}

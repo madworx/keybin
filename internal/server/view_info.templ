@@ -1,0 +1,18 @@
+package server
+
+templ infoTemplate(downloadAvailable bool) {
+	<!DOCTYPE html>
+	<html>
+		<head>
+			<title>Status of your file</title>
+		</head>
+		<body>
+			if downloadAvailable {
+				<p><a href="data">Download file here</a>.</p>
+			} else {
+				<p>Your file is not yet ready for download. Please check back later.</p>
+				<p>Please give <a href=".">this link</a> to your A-One Car Service Professional. Have an A-One day.</p>
+			}
+		</body>
+	</html>
+}

@@ -1,0 +1,5 @@
+robotframework~=7.0
+robotframework-lint~=1.1
+robotframework-requests~=0.9
+prometheus_client~=0.20
+robotframework-browser~=18.2

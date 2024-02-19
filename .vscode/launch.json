@@ -1,0 +1,40 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Launch server with debugger",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "cmd/server",
+            "args": [
+                "-debug=true",
+            ],
+            "cwd": "${workspaceFolder}"
+        },
+        {
+            "name": "Launch server with AIR",
+            "command": "air",
+            "type": "node-terminal",
+            "request": "launch",
+            "cwd": "${workspaceFolder}",
+            "args": [
+                "-debug=true",
+            ],
+        },
+        {
+            "name": "Launch client with debugger",
+            "type": "go",
+            "request": "launch",
+            "mode": "auto",
+            "program": "cmd/client",
+            "args": [
+                "-filename",
+                "test.data.2Gb",
+                "-url",
+                "http://localhost:9898/488d7363-c1f5-4932-8915-708945d35cca/"
+            ],
+            "cwd": "${workspaceFolder}"
+        },
+    ]
+}

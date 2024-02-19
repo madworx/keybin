@@ -1,0 +1,30 @@
+package server
+
+import "time"
+import "github.com/dustin/go-humanize"
+
+templ uploadTemplate(availableDurations []time.Duration) {
+	<!DOCTYPE html>
+	<html>
+		<head>
+			<title>Upload PGP Key x</title>
+		</head>
+		<body>
+			<form method="post">
+				<label for="publicKey">PGP public key:</label>
+				<br/>
+				<textarea id="publicKey" name="publicKey" rows="10" cols="50"></textarea>
+				<br/>
+				<label for="duration">Expires:</label>
+				<br/>
+				<select id="duration" name="duration">
+					for _, duration := range availableDurations {
+						<option value={ duration.String() }>{ humanize.Time(time.Now().Add(duration).Add(time.Second)) }</option>
+					}
+				</select>
+				<br/>
+				<input id="submit" type="submit" value="Submit"/>
+			</form>
+		</body>
+	</html>
+}

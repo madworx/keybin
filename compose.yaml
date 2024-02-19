@@ -1,0 +1,12 @@
+services:
+  keybin:
+    build: .
+    container_name: keybin
+    hostname: keybin
+    command: /bin/sh -c "while sleep 1000; do :; done"
+    environment:
+      - CONNSTR=postgresql://root@cockroach:26257/keybin?sslmode=disable
+      - DB=keybin
+    volumes:
+      - .:${PWD}
+    working_dir: ${PWD}
