@@ -1,18 +1,80 @@
 package server
 
-templ infoTemplate(downloadAvailable bool) {
+import "time"
+import "github.com/dustin/go-humanize"
+
+templ baseTemplate(title string, component templ.Component) {
 	<!DOCTYPE html>
 	<html>
 		<head>
-			<title>Status of your file</title>
+			<title>{ title }</title>
+			<style>
+			html, body {
+				margin: 0;
+				height: 100%;
+			}
+
+			:root {
+				--margin-size: 16px;
+			    --padding-size: 16px;
+
+				--color--background: #eee;
+				--white-box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12), 0 1px 1px rgba(0, 0, 0, 0.24), 0 0 8px rgba(241, 160, 160, 0.1);
+				--box-border-radius: 6px;
+				--font: 14px 'Nunito Sans', sans-serif;
+			}
+			</style>
 		</head>
 		<body>
-			if downloadAvailable {
-				<p><a href="data">Download file here</a>.</p>
-			} else {
-				<p>Your file is not yet ready for download. Please check back later.</p>
-				<p>Please give <a href=".">this link</a> to your A-One Car Service Professional. Have an A-One day.</p>
-			}
+			<div
+				style="
+					display: flex;
+					flex-direction: column;
+					align-items: center;
+				"
+			>
+				<div
+					style="
+						font: var(--font);
+						background: var(--color--background);
+						border-radius: var(--box-border-radius);
+						box-shadow: var(--white-box-shadow);
+						overflow: auto; /* overflow:auto to make inner element backgrounds ruin (?) the border-radius  */
+						padding: var(--padding-size);
+					"
+				>
+					@component
+				</div>
+			</div>
 		</body>
 	</html>
+}
+
+templ infoTemplate(downloadAvailable bool) {
+	<h1>Download</h1>
+	if downloadAvailable {
+		<p><a href="data">Download file here</a>.</p>
+	} else {
+		<p>Your file is not yet ready for download. Please check back later.</p>
+		<p>Please give <a href=".">this link</a> to your A-One Car Service Professional. Have an A-One day.</p>
+	}
+}
+
+templ uploadTemplate(availableDurations []time.Duration) {
+	<h1>Upload your PGP public key</h1>
+	<form method="post">
+		<label for="publicKey">PGP public key:</label>
+		<br/>
+		<textarea id="publicKey" name="publicKey" rows="10" cols="50"></textarea>
+		<br/>
+		<label for="duration">Expires:</label>
+		<br/>
+		<select id="duration" name="duration">
+			for _, duration := range availableDurations {
+				<option value={ duration.String() }>{ humanize.Time(time.Now().Add(duration).Add(time.Second)) }</option>
+			}
+		</select>
+		<br/>
+		<input id="submit" type="submit" value="Submit"/>
+	</form>
 }

@@ -147,7 +147,7 @@ func (s *Server) uuidActionHandler(w http.ResponseWriter, r *http.Request) {
 
 	if parts[1] == "" {
 		_, _, err := s.storage.RetrieveData(uuid.MustParse(uuidStr))
-		infoTemplate(err == nil).Render(s.ctx, w)
+		baseTemplate("Download file", infoTemplate(err == nil)).Render(s.ctx, w)
 		return
 	}
 
@@ -177,7 +177,7 @@ func (s *Server) uuidActionHandler(w http.ResponseWriter, r *http.Request) {
 var _uploadTemplate templ.Component = uploadTemplate(internal.ServerAvailableDurations)
 
 func (s *Server) serveUploadPage(w http.ResponseWriter) {
-	err := _uploadTemplate.Render(s.ctx, w)
+	err := baseTemplate("Upload public PGP key", _uploadTemplate).Render(s.ctx, w)
 	if err != nil {
 		http.Error(w, "Internal server error", http.StatusInternalServerError)
 	}
