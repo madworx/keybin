@@ -1,15 +1,17 @@
 *** Settings ***
 Documentation     This test suite performs testing of the full flow.
 
-Resource          resources/resource.robot
-Resource          resources/keywords.robot
+Resource          resources/resource.resource
+Resource          resources/keywords.resource
 
 Suite Setup       Setup Suite
 Suite Teardown    Teardown Suite
 
+
 *** Variables ***
-${downloaded_file}    ${None}
-${datafile_hash}      ${None}
+${DOWNLOADED_FILE}    ${None}
+${DATAFILE_HASH}      ${None}
+
 
 *** Test Cases ***
 Server: Start
@@ -40,15 +42,15 @@ Browser: Ensure we landed on a status page
 
 Client: Encrypt and upload data file
     [Documentation]    Encrypt and upload data file
-    ${datafile}    ${datafile_hash}=    Generate random data for payload upload
-    VAR   ${datafile_hash}    ${datafile_hash}    scope=SUITE
+    ${datafile}    ${datafile_hash}=    Generate Random Data For Payload Upload
+    VAR   ${DATAFILE_HASH}    ${datafile_hash}    scope=SUITE  # noqa: VAR05
 
     ${suite_basename}=    Get Suite Basename
     ${submit_url_base}=    Get URL
 
     Make Target    dist/client-coverage
-    Upload using client with coverage    ${submit_url_base}    ${datafile}    ${suite_basename}
-    Generate GIF from asciinema
+    Upload Using Client With Coverage    ${submit_url_base}    ${datafile}    ${suite_basename}
+    Generate GIF From Asciinema
     ...    ${OUTPUT_DIR}/${suite_basename}-client.asciinema
     ...    ${OUTPUT_DIR}/${suite_basename}-client.gif
     Set Suite Metadata    Client Output    [${suite_basename}-client.gif|Animated GIF]
@@ -58,10 +60,10 @@ Browser: Data should now be available for download by client
     [Documentation]    Data should now be available for download by client
     Reload
     Take Screenshot
-    ${dl_promise}    Promise To Wait For Download
+    ${dl_promise}=    Promise To Wait For Download
     Click    //a[text()='Download file here']
     ${downloaded_file}=    Wait For  ${dl_promise}
-    VAR    ${downloaded_file}    ${downloaded_file}    scope=SUITE
+    VAR    ${DOWNLOADED_FILE}    ${downloaded_file}    scope=SUITE  # noqa: VAR05
 
 Import Alice's Private PGP Key
     [Documentation]    Import Alice's private PGP key
@@ -77,11 +79,11 @@ Dowloaded data should be able to be decrypted
     ...    --decrypt
     ...    --homedir  ${OUTPUT_DIR}/.gnupg
     ...    --output   -
-    ...     ${downloaded_file.saveAs}
+    ...    ${DOWNLOADED_FILE.saveAs}
     ...    |  sha256sum  -
     ...    shell=True
     Should Be Equal As Strings    ${res.rc}    0
-    Should Be Equal As Strings    ${res.stdout.split(' ')[0]}    ${datafile_hash}
+    Should Be Equal As Strings    ${res.stdout.split(' ')[0]}    ${DATAFILE_HASH}
 
 Only GET and POST should be allowed for root
     [Documentation]    Only GET and POST should be allowed for root
@@ -96,13 +98,14 @@ Web: Console log should be Empty
     ${log}=    Get Console Log    full=True
     Should Be Empty    ${log}
 
+
 *** Keywords ***
 Setup Suite
     [Documentation]    Setup web browser
     Suite Setup
     New Browser    firefox
     ${suite_basename}=    Get Suite Basename
-    ${har}=    Create Dictionary
+    ${har}=    Create Dictionary  # noqa: DEPR06
     ...    path=${OUTPUT_DIR}/${suite_basename}.har
     ...    omitContent=True
     New Context    ignoreHTTPSErrors=True
@@ -110,7 +113,7 @@ Setup Suite
     ...    recordHar=${har}
     ...    recordVideo={'dir': '${OUTPUT_DIR}'}
     ${page}=    New Page    about:blank
-    Set Suite Variable    $_suite_video     ${page['video_path']}
+    Set Suite Variable    $_suite_video     ${page['video_path']}  # noqa: DEPR05,VAR05
     Set Browser Timeout    20
 
 Teardown Suite
@@ -124,7 +127,7 @@ Teardown Suite
     Set Suite Metadata    HTTP Archive Format    [${suite_basename}.har|Download HAR]
     Suite Teardown
 
-Upload using client with coverage
+Upload Using Client With Coverage
     [Documentation]    Upload using client with coverage
     [Arguments]    ${submit_url_base}    ${datafile}    ${suite_basename}
     Create Directory         ${OUTPUT_DIR}/${suite_basename}-client.coverage.new

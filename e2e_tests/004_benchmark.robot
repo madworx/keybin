@@ -1,10 +1,11 @@
 *** Settings ***
 Documentation     Summarize results of testing
 
-Resource          resources/resource.robot
-Resource          resources/keywords.robot
+Resource          resources/resource.resource
+Resource          resources/keywords.resource
 
 Suite Teardown    Suite Teardown
+
 
 *** Test Cases ***
 Server: Start

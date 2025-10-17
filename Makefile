@@ -95,4 +95,4 @@ lint-go: .lint-go.done ## Run Go code linting
 .PHONY: lint-robot
 lint-robot: ## Run Robot Framework linting
 		robot -d e2e_tests/results --dryrun ./e2e_tests
-		rflint --configure TooFewTestSteps:0 -e all ./e2e_tests/*.robot ./e2e_tests/resources/*.robot
+		robocop check ./e2e_tests

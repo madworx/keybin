@@ -1,16 +1,15 @@
 *** Settings ***
-
 Documentation     Run native unit tests for the golang code and serves to aggregate
 ...               all test results into one report, also generating a coverage report.
 
+Resource          resources/resource.resource
+Resource          resources/keywords.resource
 
-Resource          resources/resource.robot
-Resource          resources/keywords.robot
 
 *** Test Cases ***
 Unit tests
     [Documentation]    Execute golang unit tests
-    ${cov_path}    ${cov_filename}=    Get Coverage Filename From Suite Source
+    ${cov_path}    ${_}=    Get Coverage Filename From Suite Source
     ${suite_basename}=    Get Suite Basename
     ${result}=    Run Process
     ...    go test ./... -v -covermode\=set -coverprofile\=${cov_path}

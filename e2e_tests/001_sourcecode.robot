@@ -1,8 +1,9 @@
 *** Settings ***
 Documentation     This test suite performs code linting for different languages.
 
-Resource          resources/resource.robot
-Resource          resources/keywords.robot
+Resource          resources/resource.resource
+Resource          resources/keywords.resource
+
 
 *** Test Cases ***
 Lint go code
