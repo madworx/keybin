@@ -47,5 +47,28 @@
     "robot.language-server.args": [
         "--log-file",
         "e2e_tests/results/robotframework-lsp.log",
-    ]
+    ],
+    "robot.pythonpath": [
+        "e2e_tests"
+    ],
+    "robot.python.executable": "python3",
+    "robot.variables": {
+        "OUTPUT_DIR": "e2e_tests/results"
+    },
+    "robot.args": [
+        "--prerunmodifier",
+        "resources.GoTestListener.GoTestSuiteBuilder",
+        "-d",
+        "e2e_tests/results"
+    ],
+    "robotcode.analysis.robotVersion": "7.1",
+    "robotcode.robot.args": [
+        "--prerunmodifier",
+        "resources.GoTestListener.GoTestSuiteBuilder",
+        "-d",
+        "e2e_tests/results"
+    ],
+    "robotcode.robot.pythonPath": [
+        "e2e_tests"
+    ],
 }

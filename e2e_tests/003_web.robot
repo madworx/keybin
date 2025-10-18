@@ -1,16 +1,17 @@
 *** Settings ***
-Documentation     This test suite performs testing of the full flow.
+Documentation       This test suite performs testing of the full flow.
 
-Resource          resources/resource.resource
-Resource          resources/keywords.resource
+Resource            resources/resource.resource
+Resource            resources/keywords.resource
 
-Suite Setup       Setup Suite
-Suite Teardown    Teardown Suite
+Suite Setup         Setup Suite
+Suite Teardown      Teardown Suite
 
 
 *** Variables ***
-${DOWNLOADED_FILE}    ${None}
-${DATAFILE_HASH}      ${None}
+${DOWNLOADED_FILE}      ${None}
+${DATAFILE_HASH}        ${None}
+${_SUITE_VIDEO}         ${None}
 
 
 *** Test Cases ***
@@ -48,7 +49,7 @@ Browser: Ensure we landed on a status page
 Client: Encrypt and upload data file
     [Documentation]    Encrypt and upload data file
     ${datafile}    ${datafile_hash}=    Generate Random Data For Payload Upload
-    VAR   ${DATAFILE_HASH}    ${datafile_hash}    scope=SUITE  # noqa: VAR05
+    VAR    ${DATAFILE_HASH}=    ${datafile_hash}    scope=SUITE    # noqa: VAR05
 
     ${suite_basename}=    Get Suite Basename
     ${submit_url_base}=    Get URL
@@ -67,36 +68,36 @@ Browser: Data should now be available for download by client
     Take Screenshot
     ${dl_promise}=    Promise To Wait For Download
     Click    //a[text()='Download file here']
-    ${downloaded_file}=    Wait For  ${dl_promise}
-    VAR    ${DOWNLOADED_FILE}    ${downloaded_file}    scope=SUITE  # noqa: VAR05
+    ${downloaded_file}=    Wait For    ${dl_promise}
+    VAR    ${DOWNLOADED_FILE}=    ${downloaded_file}    scope=SUITE    # noqa: VAR05
 
 Import Alice's Private PGP Key
     [Documentation]    Import Alice's private PGP key
-    ${res}=    Run Process         gpg
-    ...    --homedir  ${OUTPUT_DIR}/.gnupg
-    ...    --import   e2e_tests/resources/openpgp-alice-private.pem
-    Log Many  ${res}    ${res.stdout}    ${res.stderr}   ${res.rc}
+    ${res}=    Run Process    gpg
+    ...    --homedir    ${OUTPUT_DIR}/.gnupg
+    ...    --import    e2e_tests/resources/openpgp-alice-private.pem
+    Log Many    ${res}    ${res.stdout}    ${res.stderr}    ${res.rc}
     Should Be Equal As Strings    ${res.rc}    0
 
 Dowloaded data should be able to be decrypted
     [Documentation]    Dowloaded data should be able to be decrypted
-    ${res}=    Run Process         gpg
+    ${res}=    Run Process    gpg
     ...    --decrypt
-    ...    --homedir  ${OUTPUT_DIR}/.gnupg
-    ...    --output   -
+    ...    --homedir    ${OUTPUT_DIR}/.gnupg
+    ...    --output    -
     ...    ${DOWNLOADED_FILE.saveAs}
-    ...    |  sha256sum  -
+    ...    |    sha256sum    -
     ...    shell=True
     Should Be Equal As Strings    ${res.rc}    0
     Should Be Equal As Strings    ${res.stdout.split(' ')[0]}    ${DATAFILE_HASH}
 
 Only GET and POST should be allowed for root
     [Documentation]    Only GET and POST should be allowed for root
-    PUT        http://localhost:9898    expected_status=405
-    HEAD       http://localhost:9898    expected_status=405
-    DELETE     http://localhost:9898    expected_status=405
+    PUT    http://localhost:9898    expected_status=405
+    HEAD    http://localhost:9898    expected_status=405
+    DELETE    http://localhost:9898    expected_status=405
     OPTIONS    http://localhost:9898    expected_status=405
-    PATCH      http://localhost:9898    expected_status=405
+    PATCH    http://localhost:9898    expected_status=405
 
 Prometheus: Connect to metrics endpoint
     [Documentation]    Connect to the Prometheus metrics endpoint
@@ -172,7 +173,7 @@ Prometheus: Endpoint normalization should work
     Metric Should Have Label Value    http_requests_total    endpoint    /
     Metric Should Have Label Value    http_requests_total    endpoint    /:uuid/
     # Should NOT have raw UUIDs in endpoint labels
-    VAR    ${uuid_pattern}    [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
+    VAR    ${uuid_pattern}=    [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
     Label Value Should Not Match Pattern    http_requests_total    endpoint    ${uuid_pattern}
 
 Prometheus: Validate exact HTTP request counts
@@ -267,8 +268,8 @@ Prometheus: Validate data file byte size
     Should Be Equal As Numbers    ${data_count}    1
 
     # Encrypted/compressed size should be between 100MB and 512MB
-    VAR    ${min_expected}    ${100 * 1024 * 1024}
-    VAR    ${max_expected}    ${512 * 1024 * 1024}
+    VAR    ${min_expected}=    ${100 * 1024 * 1024}
+    VAR    ${max_expected}=    ${512 * 1024 * 1024}
     Should Be True    ${data_sum} >= ${min_expected}
     Should Be True    ${data_sum} <= ${max_expected}
 
@@ -296,7 +297,7 @@ Setup Suite
     Suite Setup
     New Browser    firefox
     ${suite_basename}=    Get Suite Basename
-    ${har}=    Create Dictionary  # noqa: DEPR06
+    ${har}=    Create Dictionary    # noqa: DEPR06
     ...    path=${OUTPUT_DIR}/${suite_basename}.har
     ...    omitContent=True
     New Context    ignoreHTTPSErrors=True
@@ -304,7 +305,7 @@ Setup Suite
     ...    recordHar=${har}
     ...    recordVideo={'dir': '${OUTPUT_DIR}'}
     ${page}=    New Page    about:blank
-    Set Suite Variable    $_suite_video     ${page['video_path']}  # noqa: DEPR05,VAR05
+    Set Suite Variable    ${_SUITE_VIDEO}    ${page['video_path']}    # noqa: DEPR05,VAR05
     Set Browser Timeout    20
 
 Teardown Suite
@@ -312,8 +313,8 @@ Teardown Suite
 
     Stop Server
     ${suite_basename}=    Get Suite Basename
-    ${p}=   Join Path    ${_suite_video}  ..  ${suite_basename}.webm
-    Move File    ${_suite_video}    ${p}
+    ${p}=    Join Path    ${_SUITE_VIDEO}    ..    ${suite_basename}.webm
+    Move File    ${_SUITE_VIDEO}    ${p}
     Set Suite Metadata    Video recording    [${suite_basename}.webm|📹⏵]
     Set Suite Metadata    HTTP Archive Format    [${suite_basename}.har|Download HAR]
     Suite Teardown
@@ -321,11 +322,11 @@ Teardown Suite
 Upload Using Client With Coverage
     [Documentation]    Upload using client with coverage
     [Arguments]    ${submit_url_base}    ${datafile}    ${suite_basename}
-    Create Directory         ${OUTPUT_DIR}/${suite_basename}-client.coverage.new
-    ${res}=    Run Process    asciinema   rec  --overwrite   -c
+    Create Directory    ${OUTPUT_DIR}/${suite_basename}-client.coverage.new
+    ${res}=    Run Process    asciinema    rec    --overwrite    -c
     ...    ./dist/client-coverage -url ${submit_url_base} -filename ${datafile}
     ...    ${OUTPUT_DIR}/${suite_basename}-client.asciinema
     ...    env:GOCOVERDIR=${OUTPUT_DIR}/${suite_basename}-client.coverage.new
     ...    shell=True
-    Log Many  ${res}    ${res.stdout}    ${res.stderr}   ${res.rc}
+    Log Many    ${res}    ${res.stdout}    ${res.stderr}    ${res.rc}
     Should Be Equal As Strings    ${res.rc}    0

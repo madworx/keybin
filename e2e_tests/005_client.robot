@@ -1,27 +1,26 @@
 *** Settings ***
-Documentation     Client testing suite
-...               This test suite validates the keybin client error handling
-...               and argument validation without requiring a running server.
+Documentation       Client testing suite
+...                 This test suite validates the keybin client error handling
+...                 and argument validation without requiring a running server.
 
-Resource          resources/resource.resource
-Resource          resources/keywords.resource
+Resource            resources/resource.resource
+Resource            resources/keywords.resource
 
-Suite Setup       Suite Setup Client Tests
-Suite Teardown    Suite Teardown Client Tests
-
-Test Teardown     Test Teardown
+Suite Setup         Suite Setup Client Tests
+Suite Teardown      Suite Teardown Client Tests
+Test Teardown       Test Teardown
 
 
 *** Variables ***
-${TEST_FILE}            ${OUTPUT_DIR}/test_upload.txt
-${NONEXISTENT_FILE}     ${OUTPUT_DIR}/does_not_exist.txt
-${INVALID_SERVER}       http://example.com
+${TEST_FILE}                ${OUTPUT_DIR}/test_upload.txt
+${NONEXISTENT_FILE}         ${OUTPUT_DIR}/does_not_exist.txt
+${INVALID_SERVER}           http://example.com
 
 # Exit codes (must match cmd/client/main.go)
-${EXIT_USAGE_ERROR}     1
-${EXIT_FILE_NOT_FOUND}  2
-${EXIT_NETWORK_ERROR}   3
-${EXIT_INVALID_SERVER}  4
+${EXIT_USAGE_ERROR}         1
+${EXIT_FILE_NOT_FOUND}      2
+${EXIT_NETWORK_ERROR}       3
+${EXIT_INVALID_SERVER}      4
 
 
 *** Test Cases ***

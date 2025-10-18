@@ -1,10 +1,10 @@
 *** Settings ***
-Documentation     Summarize results of testing
+Documentation       Summarize results of testing
 
-Resource          resources/resource.resource
-Resource          resources/keywords.resource
+Resource            resources/resource.resource
+Resource            resources/keywords.resource
 
-Suite Teardown    Suite Teardown
+Suite Teardown      Suite Teardown
 
 
 *** Test Cases ***
@@ -18,13 +18,13 @@ Use instrumented benchmark client to pre-heat the server
     Create Directory    ${OUTPUT_DIR}/${suite_basename}-benchmark.coverage.new
 
     Make Target    dist/benchmark-coverage
-    ${res}=   Run Process    dist/benchmark-coverage
+    ${res}=    Run Process    dist/benchmark-coverage
     ...    -url\=http://localhost:9898
     ...    -iterations\=100
     ...    -clients\=10
     ...    timeout=5s
     ...    env:GOCOVERDIR=${OUTPUT_DIR}/${suite_basename}-benchmark.coverage.new
-    Log Many   ${res.rc}   ${res.stdout}   ${res.stderr}
+    Log Many    ${res.rc}    ${res.stdout}    ${res.stderr}
     Should Be Equal As Integers    ${res.rc}    0
 
 Server: Stop
