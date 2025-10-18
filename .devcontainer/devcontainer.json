@@ -1,8 +1,9 @@
 {
   "name": "Go",
-  "dockerComposeFile": "../compose.yaml",
-  "workspaceFolder": "${localWorkspaceFolder}",
-  "service": "keybin",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
   "customizations": {
     "vscode": {
       "settings": {},
@@ -29,5 +30,5 @@
       "onAutoForward": "notify"
     }
   },
-  "onCreateCommand": "sh ./install-deps.sh"
+  "postCreateCommand": "sh ./install-deps.sh"
 }
