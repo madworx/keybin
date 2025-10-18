@@ -1,0 +1,91 @@
+package metrics
+
+import (
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// ResponseWriter wrapper to capture status code
+type responseWriter struct {
+	http.ResponseWriter
+	statusCode int
+	written    bool
+}
+
+func (rw *responseWriter) WriteHeader(code int) {
+	if !rw.written {
+		rw.statusCode = code
+		rw.written = true
+		rw.ResponseWriter.WriteHeader(code)
+	}
+}
+
+func (rw *responseWriter) Write(b []byte) (int, error) {
+	if !rw.written {
+		rw.WriteHeader(http.StatusOK)
+	}
+	return rw.ResponseWriter.Write(b)
+}
+
+// HTTPMetricsMiddleware wraps an HTTP handler with metrics collection
+func HTTPMetricsMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+
+		// Wrap response writer to capture status code
+		wrapped := &responseWriter{
+			ResponseWriter: w,
+			statusCode:     http.StatusOK,
+			written:        false,
+		}
+
+		// Call the next handler
+		next.ServeHTTP(wrapped, r)
+
+		// Record metrics
+		duration := time.Since(start)
+		endpoint := normalizeEndpoint(r.URL.Path)
+		status := strconv.Itoa(wrapped.statusCode)
+
+		HTTPRequestDuration.WithLabelValues(r.Method, endpoint, status).Observe(duration.Seconds())
+		HTTPRequestsTotal.WithLabelValues(r.Method, endpoint, status).Inc()
+	})
+}
+
+// normalizeEndpoint converts specific UUIDs to generic patterns for better cardinality
+func normalizeEndpoint(path string) string {
+	if path == "/" {
+		return "/"
+	}
+	if strings.HasPrefix(path, "/static/") {
+		return "/static/*"
+	}
+	if strings.HasPrefix(path, "/debug/") {
+		return "/debug/*"
+	}
+	if path == "/metrics" {
+		return "/metrics"
+	}
+
+	// Pattern: /<uuid>/
+	// Pattern: /<uuid>/key
+	// Pattern: /<uuid>/data
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) == 1 {
+		return "/:uuid/"
+	}
+	if len(parts) == 2 {
+		switch parts[1] {
+		case "key":
+			return "/:uuid/key"
+		case "data":
+			return "/:uuid/data"
+		default:
+			return "/:uuid/*"
+		}
+	}
+
+	return "/unknown"
+}

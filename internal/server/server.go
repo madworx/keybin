@@ -12,7 +12,9 @@ import (
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
 	"github.com/madworx/keybin/internal"
+	"github.com/madworx/keybin/internal/metrics"
 	"github.com/madworx/keybin/internal/storage"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
 type Server struct {
@@ -38,12 +40,21 @@ func New(storageProvider storage.StorageProvider, serverConfig *http.Server, deb
 }
 
 func (s *Server) Serve() error {
+	mux := http.NewServeMux()
+
+	// Register handlers
 	if s.debug {
-		http.HandleFunc("/debug/", s.debugHandler)
+		mux.HandleFunc("/debug/", s.debugHandler)
 	}
-	http.HandleFunc("/", s.rootHandler)
-	http.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./static"))))
-	s.server.Handler = http.DefaultServeMux
+	mux.HandleFunc("/", s.rootHandler)
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./static"))))
+
+	// Expose Prometheus metrics endpoint
+	mux.Handle("/metrics", promhttp.Handler())
+
+	// Wrap with metrics middleware
+	s.server.Handler = metrics.HTTPMetricsMiddleware(mux)
+
 	return s.server.ListenAndServe()
 }
 

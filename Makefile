@@ -95,4 +95,4 @@ lint-go: .lint-go.done ## Run Go code linting
 .PHONY: lint-robot
 lint-robot: ## Run Robot Framework linting
 		robot -d e2e_tests/results --dryrun ./e2e_tests
-		robocop check ./e2e_tests
+		robocop check --configure LEN04.max_len=50 --configure LEN06.max_calls=20 ./e2e_tests

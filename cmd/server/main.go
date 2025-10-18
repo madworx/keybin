@@ -34,10 +34,12 @@ func main() {
 		panic(err)
 	}
 
+	instrumentedStorage := storage.NewInstrumentedStorage(storageProvider)
+
 	serverConfig := &http.Server{
 		Addr: *httpBind,
 	}
-	server := server.New(storageProvider, serverConfig, *enableDebugging)
+	server := server.New(instrumentedStorage, serverConfig, *enableDebugging)
 
 	err = server.Serve()
 	if err != nil && err != http.ErrServerClosed {

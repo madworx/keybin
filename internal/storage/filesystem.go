@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/madworx/keybin/internal/metrics"
 )
 
 type FileSystemStorage struct {
@@ -157,20 +158,43 @@ func cleanupExpiredFiles(ctx context.Context, storageDir string) {
 			fmt.Println("Cleanup canceled via context")
 			return
 		case <-ticker.C:
+			start := time.Now()
 			fmt.Println("Running cleanup")
-			filepath.Walk(storageDir, func(path string, info os.FileInfo, err error) error {
+			metrics.CleanupRunsTotal.Inc()
+
+			filesRemoved := 0
+			err := filepath.Walk(storageDir, func(path string, info os.FileInfo, err error) error {
 				if err != nil {
+					metrics.CleanupErrors.Inc()
 					return err
 				}
 				if info.IsDir() {
 					return nil
 				}
 				if time.Now().After(info.ModTime()) {
-					os.Remove(path)
+					if removeErr := os.Remove(path); removeErr == nil {
+						filesRemoved++
+
+						// Track which type of file was removed
+						fileType := "data"
+						if filepath.Ext(path) == ".key" {
+							fileType = "key"
+						}
+						metrics.FilesCleanedTotal.WithLabelValues(fileType).Inc()
+					} else {
+						metrics.CleanupErrors.Inc()
+					}
 				}
 				// TODO: Add empty directory pruning code as well
 				return nil
 			})
+
+			if err != nil {
+				metrics.CleanupErrors.Inc()
+			}
+
+			metrics.CleanupDuration.Observe(time.Since(start).Seconds())
+			fmt.Printf("Cleanup completed: removed %d files in %v\n", filesRemoved, time.Since(start))
 		}
 	}
 }
