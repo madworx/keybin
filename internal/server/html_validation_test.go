@@ -38,7 +38,7 @@ func TestHTMLValidation_UploadPage(t *testing.T) {
 	validateHTMLStructure(t, w.Body.Bytes(), "upload page", []string{
 		"html", "head", "title", "body", "form", "textarea", "select", "input",
 	})
-	
+
 	// Validate specific form elements exist
 	body := w.Body.String()
 	if !strings.Contains(body, `id="publicKey"`) {
@@ -149,10 +149,10 @@ func TestHTMLValidation_AllPagesHaveDoctype(t *testing.T) {
 	srv := New(store, nil, false)
 
 	testCases := []struct {
-		name    string
-		method  string
-		path    string
-		setup   func() string
+		name   string
+		method string
+		path   string
+		setup  func() string
 	}{
 		{
 			name:   "upload page",

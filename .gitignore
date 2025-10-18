@@ -4,6 +4,10 @@ e2e_tests/resources/agg
 **/__debug_bin*
 **/*_templ.go
 **/__pycache__
+**/output.xml
+**/log.html
+**/report.html
+**/playwright-log.txt
 coverage*
 .data
 dist

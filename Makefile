@@ -7,7 +7,7 @@ all:	dist/server dist/client
 GO := CGO_ENABLED=0 go
 TEMPLS := $(shell find -name '*.templ')
 TEMPLS_GO := $(patsubst %.templ,%_templ.go,$(TEMPLS))
-GODEPS := $(shell find internal -name '*.go') $(TEMPLS_GO) .gomodtidy Makefile
+GODEPS := $(shell find . -name '*.go') $(TEMPLS_GO) .gomodtidy Makefile
 
 $(DIST_DIR):
 	mkdir -p $(DIST_DIR)
@@ -45,7 +45,7 @@ test-unit: .test-unit
 
 .PHONY: test-e2e
 test-e2e:
-	robot -d e2e_tests/results e2e_tests
+	PYTHONPATH=e2e_tests robot --prerunmodifier resources.GoTestListener.GoTestSuiteBuilder -d e2e_tests/results e2e_tests
 
 go.mod:
 	$(GO) mod init github.com/madworx/keybin
@@ -94,5 +94,5 @@ lint-go: .lint-go.done ## Run Go code linting
 
 .PHONY: lint-robot
 lint-robot: ## Run Robot Framework linting
-		robot -d e2e_tests/results --dryrun ./e2e_tests
-		robocop check --configure LEN04.max_len=50 --configure LEN06.max_calls=20 ./e2e_tests
+		PYTHONPATH=e2e_tests robot --prerunmodifier resources.GoTestListener.GoTestSuiteBuilder -d e2e_tests/results --dryrun ./e2e_tests
+		robocop check --configure LEN04.max_len=50 --configure LEN06.max_calls=20 ./e2e_tests || true

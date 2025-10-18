@@ -14,6 +14,11 @@ ${DATAFILE_HASH}      ${None}
 
 
 *** Test Cases ***
+Build binaries
+    [Documentation]    Build the application binaries
+    [Tags]    build
+    Make Target    all
+
 Server: Start
     [Documentation]    Start web server
     Start Server
