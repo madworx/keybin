@@ -9,6 +9,9 @@ RUN sudo apt-get update \
     python3-pip libmagick++-dev libgtk-3-0 libx11-xcb1 libasound2 \
     asciinema
 
+# Install Grype vulnerability scanner
+RUN curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh -s -- -b /usr/local/bin
+
 ENV PIP_BREAK_SYSTEM_PACKAGES=1
 
 COPY e2e_tests/resources/requirements.txt /tmp/

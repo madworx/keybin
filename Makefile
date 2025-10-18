@@ -96,3 +96,13 @@ lint-go: .lint-go.done ## Run Go code linting
 lint-robot: ## Run Robot Framework linting
 		PYTHONPATH=e2e_tests robot --prerunmodifier resources.GoTestListener.GoTestSuiteBuilder -d e2e_tests/results --dryrun ./e2e_tests
 		robocop check --configure LEN04.max_len=50 --configure LEN06.max_calls=20 ./e2e_tests || true
+
+# Vulnerability scanning with Grype
+.PHONY: vuln-scan
+vuln-scan: ## Run vulnerability scan on source code and dependencies
+		grype dir:. --fail-on=medium --output table
+
+.PHONY: vuln-scan-json
+vuln-scan-json: ## Run vulnerability scan and output JSON report
+		@mkdir -p e2e_tests/results
+		grype dir:. --fail-on=medium --output json > e2e_tests/results/grype-report.json
