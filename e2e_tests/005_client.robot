@@ -17,54 +17,60 @@ ${TEST_FILE}            ${OUTPUT_DIR}/test_upload.txt
 ${NONEXISTENT_FILE}     ${OUTPUT_DIR}/does_not_exist.txt
 ${INVALID_SERVER}       http://example.com
 
+# Exit codes (must match cmd/client/main.go)
+${EXIT_USAGE_ERROR}     1
+${EXIT_FILE_NOT_FOUND}  2
+${EXIT_NETWORK_ERROR}   3
+${EXIT_INVALID_SERVER}  4
+
 
 *** Test Cases ***
 Client: Fail when URL is missing
-    [Documentation]    Test client fails when no URL is provided
+    [Documentation]    Test client fails with usage error when no URL is provided
     Create File    ${TEST_FILE}    Test content
 
     ${res}=    Run Client With Coverage
     ...    -filename    ${TEST_FILE}
     Log Many    ${res}    ${res.stdout}    ${res.stderr}    ${res.rc}
-    Should Not Be Equal As Strings    ${res.rc}    0
+    Should Be Equal As Strings    ${res.rc}    ${EXIT_USAGE_ERROR}
     Should Contain    ${res.stdout}    Usage:
 
 Client: Fail when filename is missing
-    [Documentation]    Test client fails when no filename is provided
+    [Documentation]    Test client fails with usage error when no filename is provided
     ${res}=    Run Client With Coverage
     ...    -url    http://localhost:9898/some-uuid
     Log Many    ${res}    ${res.stdout}    ${res.stderr}    ${res.rc}
-    Should Not Be Equal As Strings    ${res.rc}    0
+    Should Be Equal As Strings    ${res.rc}    ${EXIT_USAGE_ERROR}
     Should Contain    ${res.stdout}    Usage:
 
 Client: Fail when file does not exist
-    [Documentation]    Test client fails when specified file doesn't exist
+    [Documentation]    Test client fails with file not found error when specified file doesn't exist
     ${res}=    Run Client With Coverage
     ...    -url    http://localhost:9898/some-uuid
     ...    -filename    ${NONEXISTENT_FILE}
     Log Many    ${res}    ${res.stdout}    ${res.stderr}    ${res.rc}
-    Should Not Be Equal As Strings    ${res.rc}    0
+    Should Be Equal As Strings    ${res.rc}    ${EXIT_FILE_NOT_FOUND}
     Should Contain    ${res.stdout}    File does not exist
 
 Client: Fail when connecting to non-keybin server
-    [Documentation]    Test client fails when server is not a keybin server
+    [Documentation]    Test client fails with invalid server error when server is not a keybin server
     Create File    ${TEST_FILE}    Test content
 
     ${res}=    Run Client With Coverage
     ...    -url    ${INVALID_SERVER}
     ...    -filename    ${TEST_FILE}
     Log Many    ${res}    ${res.stdout}    ${res.stderr}    ${res.rc}
-    Should Not Be Equal As Strings    ${res.rc}    0
+    Should Be Equal As Strings    ${res.rc}    ${EXIT_INVALID_SERVER}
 
 Client: Fail when server is unreachable
-    [Documentation]    Test client fails when server cannot be reached
+    [Documentation]    Test client fails with network error when server cannot be reached
     Create File    ${TEST_FILE}    Test content
 
     ${res}=    Run Client With Coverage
     ...    -url    http://localhost:9999
     ...    -filename    ${TEST_FILE}
     Log Many    ${res}    ${res.stdout}    ${res.stderr}    ${res.rc}
-    Should Not Be Equal As Strings    ${res.rc}    0
+    Should Be Equal As Strings    ${res.rc}    ${EXIT_NETWORK_ERROR}
 
 
 *** Keywords ***
