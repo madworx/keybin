@@ -297,6 +297,11 @@ Web: Console log should be Empty
 Setup Suite
     [Documentation]    Setup web browser
     Suite Setup
+    # Build everything before the video recording starts with the first page.
+    # Otherwise the video shows an empty page for as long as the build takes.
+    Make Target    all
+    Make Target    dist/server-coverage
+    Make Target    dist/client-coverage
     New Browser    firefox
     ${suite_basename}=    Get Suite Basename
     ${har}=    Create Dictionary    # noqa: DEPR06

@@ -35,9 +35,9 @@ RUN if [ "$(go env GOVERSION)" != "go${GO_VERSION}" ]; then \
 
 # Node.js (needed by the Robot Framework Browser library), from the official
 # binaries. Checksums are found in https://nodejs.org/dist/v<version>/SHASUMS256.txt
-ARG NODE_VERSION=24.24.0
-ARG NODE_SHA256_X64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
-ARG NODE_SHA256_ARM64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
+ARG NODE_VERSION=26.15.1
+ARG NODE_SHA256_X64=382e7f8a496c242fcfa2063d23d7904cb5b0629a6cb059e26548f047511e41ae
+ARG NODE_SHA256_ARM64=47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420
 RUN arch="$(dpkg --print-architecture)" \
     && case "${arch}" in \
         amd64) node_arch=x64; sha256="${NODE_SHA256_X64}" ;; \
