@@ -6,14 +6,19 @@ RUN curl -fsSL https://deb.nodesource.com/setup_21.x \
 
 RUN sudo apt-get update \
     && sudo apt-get install --assume-yes --no-install-recommends \
-    python3-pip libmagick++-dev libgtk-3-0 libx11-xcb1 libasound2 \
+    python3-pip python3-venv libmagick++-dev libgtk-3-0 libx11-xcb1 libasound2 \
     asciinema
 
 # Install Grype vulnerability scanner
 RUN curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh -s -- -b /usr/local/bin
 
-ENV PIP_BREAK_SYSTEM_PACKAGES=1
+# Use a virtualenv, since pip cannot upgrade Python packages installed by Debian
+RUN python3 -m venv /opt/venv
+ENV PATH="/opt/venv/bin:${PATH}"
 
 COPY e2e_tests/resources/requirements.txt /tmp/
-RUN sudo -E pip3 install -r /tmp/requirements.txt
-RUN sudo rfbrowser init firefox
+RUN pip install -r /tmp/requirements.txt
+RUN rfbrowser init firefox
+
+# Login shells reset PATH, so add the virtualenv there as well
+RUN echo 'export PATH="/opt/venv/bin:${PATH}"' > /etc/profile.d/venv.sh
