@@ -25,7 +25,9 @@ func main() {
 	enableDebugging := flag.Bool("debug", false, "Enable debugging (ONLY FOR DEVELOPMENT USE)")
 
 	maxUploadSize := flag.String("upload.maxSize", "1GiB", "Maximum size of an uploaded data file, e.g. '500MB' or '2GiB' ('0' for no limit)")
+	maxTotalSize := flag.String("storage.maxTotalSize", "10GiB", "Maximum total size of all stored keys and data files, for the filesystem storage provider ('0' for no limit)")
 	transferTimeout := flag.Duration("http.transferTimeout", time.Hour, "Maximum duration of a data file upload or download ('0' for no limit)")
+	metricsBind := flag.String("metrics.bind", "", "Bind address of a separate listener for Prometheus metrics, e.g. '127.0.0.1:9899'. By default, /metrics is served on the HTTP bind address")
 	tlsCert := flag.String("http.tls.cert", "", "TLS certificate file (PEM). Enables HTTPS together with -http.tls.key")
 	tlsKey := flag.String("http.tls.key", "", "TLS private key file (PEM). Enables HTTPS together with -http.tls.cert")
 
@@ -34,6 +36,11 @@ func main() {
 	maxUploadBytes, err := humanize.ParseBytes(*maxUploadSize)
 	if err != nil || maxUploadBytes > math.MaxInt64 {
 		fmt.Fprintf(os.Stderr, "invalid value %q for -upload.maxSize\n", *maxUploadSize)
+		os.Exit(2)
+	}
+	maxTotalBytes, err := humanize.ParseBytes(*maxTotalSize)
+	if err != nil || maxTotalBytes > math.MaxInt64 {
+		fmt.Fprintf(os.Stderr, "invalid value %q for -storage.maxTotalSize\n", *maxTotalSize)
 		os.Exit(2)
 	}
 	if *transferTimeout < 0 {
@@ -47,7 +54,7 @@ func main() {
 
 	switch *storageType {
 	case "filesystem":
-		storageProvider, err = storage.NewFileSystemStorage(*filesystemBaseDir)
+		storageProvider, err = storage.NewFileSystemStorageWithQuota(*filesystemBaseDir, int64(maxTotalBytes))
 	case "dummy":
 		storageProvider, err = storage.NewDummyStorage()
 	default:
@@ -69,6 +76,7 @@ func main() {
 		TransferTimeout: *transferTimeout,
 		TLSCertFile:     *tlsCert,
 		TLSKeyFile:      *tlsKey,
+		MetricsBind:     *metricsBind,
 	})
 
 	err = server.Serve()

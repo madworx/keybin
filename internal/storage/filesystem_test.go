@@ -114,6 +114,8 @@ func TestFileSystemStorage_New(t *testing.T) {
 			if err == nil {
 				got.cleanupCancel = nil
 				got.ctx = nil
+				// Depends on the content of the directory
+				got.usedSize = 0
 			}
 			if (err != nil) != tt.wantErr {
 				t.Errorf("FileSystemStorage.New() error = %v, wantErr %v", err, tt.wantErr)
@@ -262,5 +264,128 @@ func TestIsExpired(t *testing.T) {
 		if got := isExpired(info, now); got != tt.want {
 			t.Errorf("isExpired(%s) = %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+func TestFileSystemStorage_Quota(t *testing.T) {
+	baseDir := t.TempDir()
+	store, err := NewFileSystemStorageWithQuota(baseDir, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	id := uuid.New()
+	if err := store.StoreKey(id, []byte("0123456789"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StoreKey(uuid.New(), []byte("0123456789X"), time.Hour); !errors.Is(err, ErrStorageFull) {
+		t.Errorf("StoreKey() over quota: error = %v, want ErrStorageFull", err)
+	}
+
+	if err := store.StoreData(id, strings.NewReader("0123456789")); err != nil {
+		t.Fatalf("StoreData() within quota: %v", err)
+	}
+	// The storage is full, so replacing the data fails and keeps the old data.
+	if err := store.StoreData(id, strings.NewReader("abc")); !errors.Is(err, ErrStorageFull) {
+		t.Errorf("StoreData() over quota: error = %v, want ErrStorageFull", err)
+	}
+	if got := store.UsedSize(); got != 20 {
+		t.Errorf("UsedSize() after rejected upload = %d, want 20", got)
+	}
+	data, _, err := store.RetrieveData(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _ := io.ReadAll(data)
+	data.Close()
+	if string(content) != "0123456789" {
+		t.Errorf("data after rejected upload = %q", content)
+	}
+
+	// Existing files count towards the quota after a restart.
+	store.Close()
+	reopened, err := NewFileSystemStorageWithQuota(baseDir, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if got := reopened.UsedSize(); got != 20 {
+		t.Errorf("UsedSize() after reopening = %d, want 20", got)
+	}
+
+	// Removing an expired file frees its space.
+	var dataPath string
+	filepath.Walk(baseDir, func(path string, info os.FileInfo, err error) error {
+		if err == nil && info.Name() == id.String() {
+			dataPath = path
+		}
+		return nil
+	})
+	if err := reopened.removeExpired(dataPath); err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.UsedSize(); got != 10 {
+		t.Errorf("UsedSize() after removal = %d, want 10", got)
+	}
+	if err := reopened.StoreData(id, strings.NewReader("0123456789")); err != nil {
+		t.Errorf("StoreData() after space was freed: %v", err)
+	}
+}
+
+// Expired files are removed when the storage is opened. Files that were not
+// created by the storage must never be removed, however old they are.
+func TestFileSystemStorage_CleanupAtStartup(t *testing.T) {
+	baseDir := t.TempDir()
+	past := time.Now().Add(-48 * time.Hour)
+	future := time.Now().Add(time.Hour)
+	id := "0b0e4b3c-6f0d-4c59-9a55-3c1f0d2f6b11"
+
+	files := []struct {
+		name     string
+		modTime  time.Time
+		wantKept bool
+	}{
+		{"0b0/e4b/3c/" + id + ".key", past, false},
+		{"0b0/e4b/3c/" + id, past, false},
+		{"0b0/e4b/3c/." + id + ".data-123456", past, false},
+		{"0b0/e4b/3c/." + id + ".key", past, false},
+		{"1b0/e4b/3c/1" + id[1:] + ".key", future, true},
+		{"1b0/e4b/3c/1" + id[1:], future, true},
+		{"important.txt", past, true},
+		{"notes/" + id + ".txt", past, true},
+		{".hidden", past, true},
+	}
+	for _, file := range files {
+		path := filepath.Join(baseDir, file.name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("0123456789"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, file.modTime, file.modTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	store, err := NewFileSystemStorage(baseDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	var kept int64
+	for _, file := range files {
+		_, err := os.Stat(filepath.Join(baseDir, file.name))
+		if exists := err == nil; exists != file.wantKept {
+			t.Errorf("%s: exists = %v, want %v", file.name, exists, file.wantKept)
+		}
+		if file.wantKept {
+			kept += 10
+		}
+	}
+	if got := store.UsedSize(); got != kept {
+		t.Errorf("UsedSize() = %d, want %d", got, kept)
 	}
 }

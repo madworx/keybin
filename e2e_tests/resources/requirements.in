@@ -1,0 +1,10 @@
+# Direct dependencies of the E2E tests. After changing this file, regenerate
+# requirements.txt (which pins everything, with hashes):
+#
+#   pip-compile --generate-hashes --strip-extras --output-file=e2e_tests/resources/requirements.txt e2e_tests/resources/requirements.in
+#
+robotframework~=7.5
+robotframework-robocop~=9.5
+robotframework-requests~=0.9
+prometheus_client~=0.27
+robotframework-browser~=21.1

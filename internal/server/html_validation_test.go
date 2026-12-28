@@ -238,7 +238,7 @@ func TestHTMLValidation_TemplateSafety(t *testing.T) {
 	buf := &bytes.Buffer{}
 
 	// Test with potentially malicious title
-	err := baseTemplate("<script>alert('xss')</script>", infoTemplate(false)).Render(ctx, buf)
+	err := baseTemplate("<script>alert('xss')</script>", infoTemplate(false, "")).Render(ctx, buf)
 	if err != nil {
 		t.Fatalf("Failed to render template: %v", err)
 	}

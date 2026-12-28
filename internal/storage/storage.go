@@ -12,6 +12,8 @@ import (
 var (
 	ErrKeyNotFound  = errors.New("key not found or expired")
 	ErrDataNotFound = errors.New("data not found or expired")
+	// Returned when storing something would exceed the total storage capacity.
+	ErrStorageFull = errors.New("storage is full")
 )
 
 type StorageProvider interface {

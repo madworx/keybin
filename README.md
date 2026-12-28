@@ -52,8 +52,10 @@ tamper with the connection) decides who can read the file. The client therefore:
 | `-http.bind` | `:9898` | Address to listen on |
 | `-http.tls.cert`, `-http.tls.key` | | Certificate and private key (PEM). Enables HTTPS |
 | `-http.transferTimeout` | `1h` | Maximum duration of a data file upload or download (`0` = no limit) |
+| `-metrics.bind` | | Serve Prometheus metrics on a separate address (plain HTTP), e.g. `127.0.0.1:9899`, instead of at `/metrics` on the main address |
 | `-upload.maxSize` | `1GiB` | Maximum size of an uploaded data file, e.g. `500MB` (`0` = no limit) |
 | `-storage` | `filesystem` | Storage provider (`filesystem` or `dummy`) |
+| `-storage.maxTotalSize` | `10GiB` | Maximum total size of everything stored; uploads are rejected with 507 when full (`0` = no limit) |
 | `-storage.filesystem.baseDir` | `./.data` | Directory for stored keys and data files (must exist) |
 | `-debug` | `false` | Enable `/debug/` endpoints. Development only |
 
@@ -61,18 +63,19 @@ Uploaded keys must be a single ASCII armored OpenPGP public key that can be used
 for encryption; anything else is rejected.
 
 Keybin is meant to run behind a reverse proxy that terminates TLS (unless
-`-http.tls.*` is used), limits request rates, and restricts access to `/metrics`,
-which is served on the same port as everything else.
+`-http.tls.*` is used), and limits request rates. Metrics are served at `/metrics` on the same
+port as everything else by default: either restrict access to that path in the
+proxy, or move them to an address of their own with `-metrics.bind`.
 
 ## API Endpoints
 
 - `GET /` - Upload page (submit public key)
 - `POST /` - Create new key (returns redirect to `/<uuid>/`)
-- `GET /<uuid>/` - Status page for a key
+- `GET /<uuid>/` - Status page for a key, showing its fingerprint
 - `GET /<uuid>/key` - Download public key
 - `POST /<uuid>/data` - Upload encrypted data file
-- `GET /static/*` - Static assets
-- `GET /metrics` - Prometheus metrics
+- `GET /<uuid>/data` - Download encrypted data file
+- `GET /metrics` - Prometheus metrics (on a separate address with `-metrics.bind`)
 
 ## Design Decisions
 
@@ -132,6 +135,20 @@ make vuln-scan-json         # Generate JSON vulnerability report
 A Grype scan of the source directory does not know which Go version the
 binaries are built with. `make vuln-check` covers vulnerabilities in the Go
 standard library, which are fixed by upgrading Go (see `go.mod`).
+
+### Pinned Dependencies
+
+Everything the build downloads is pinned, so updates are explicit changes:
+
+| What | Where | How to update |
+|------|-------|---------------|
+| Go modules | `go.mod`, `go.sum` | `make upgrade-deps` |
+| Go toolchain | `go.mod`, `.devcontainer/Dockerfile` (version + checksum) | Checksums at https://go.dev/dl/ |
+| Python packages | `e2e_tests/resources/requirements.txt` (hashes) | Edit `requirements.in`, then run the `pip-compile` command at the top of that file |
+| Node.js | `.devcontainer/Dockerfile` (version + checksum), `.github/workflows/ci.yml` | Checksums in `SHASUMS256.txt` of the release |
+| Dev container base image | `.devcontainer/Dockerfile` (digest) | `docker buildx imagetools inspect <image>:<tag>` |
+| Grype, govulncheck, staticcheck, gofumpt, air, agg | `install-deps.sh`, `.devcontainer/Dockerfile`, `.github/workflows/ci.yml` | Change the version (and checksum for agg) |
+| GitHub Actions | `.github/workflows/ci.yml` (commit SHA) | Replace SHA and version comment |
 
 ### Project Structure
 

@@ -213,3 +213,79 @@ func TestDebugShutdown(t *testing.T) {
 		t.Errorf("GET: status = %d, want 405", resp.StatusCode)
 	}
 }
+
+func TestStatusPage(t *testing.T) {
+	ts, _ := newTestServer(t, Options{})
+
+	// No key is stored under this UUID.
+	resp, _ := do(t, "GET", ts.URL+"/0b0e4b3c-6f0d-4c59-9a55-3c1f0d2f6b11/", nil)
+	if resp.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown UUID: status = %d, want 404", resp.StatusCode)
+	}
+
+	_, statusURL := uploadKey(t, ts, alicePublicKey(t))
+	resp, body := do(t, "GET", statusURL, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	if want := "EB85 BB5F A33A 75E1 5E94 4E63 F231 550C 4F47 E38E"; !strings.Contains(body, want) {
+		t.Errorf("status page does not show the fingerprint %s", want)
+	}
+	validateHTML(t, []byte(body), "status page")
+
+	if resp, _ := do(t, "POST", statusURL, nil); resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST: status = %d, want 405", resp.StatusCode)
+	}
+}
+
+func TestStorageFull(t *testing.T) {
+	baseDir := t.TempDir()
+	key := alicePublicKey(t)
+	store, err := storage.NewFileSystemStorageWithQuota(baseDir, int64(len(key))+10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(New(store, nil, Options{}).Handler())
+	defer ts.Close()
+	defer store.Close()
+
+	_, statusURL := uploadKey(t, ts, key)
+	if resp, _ := do(t, "POST", statusURL+"data", strings.NewReader("0123456789")); resp.StatusCode != http.StatusOK {
+		t.Fatalf("upload within quota: status = %d, want 200", resp.StatusCode)
+	}
+	if resp, _ := do(t, "POST", statusURL+"data", strings.NewReader("x")); resp.StatusCode != http.StatusInsufficientStorage {
+		t.Errorf("upload over quota: status = %d, want 507", resp.StatusCode)
+	}
+	if resp, _ := uploadKey(t, ts, key); resp.StatusCode != http.StatusInsufficientStorage {
+		t.Errorf("key over quota: status = %d, want 507", resp.StatusCode)
+	}
+}
+
+func TestSeparateMetricsListener(t *testing.T) {
+	// By default, metrics are served together with everything else.
+	ts, _ := newTestServer(t, Options{})
+	if resp, body := do(t, "GET", ts.URL+"/metrics", nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, "# HELP") {
+		t.Errorf("default: /metrics status = %d, want 200 with metrics", resp.StatusCode)
+	}
+
+	store, err := storage.NewDummyStorage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(store, nil, Options{MetricsBind: "127.0.0.1:0"})
+
+	main := httptest.NewServer(srv.Handler())
+	defer main.Close()
+	if resp, _ := do(t, "GET", main.URL+"/metrics", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("main listener: /metrics status = %d, want 404", resp.StatusCode)
+	}
+
+	metricsServer := httptest.NewServer(srv.MetricsHandler())
+	defer metricsServer.Close()
+	if resp, body := do(t, "GET", metricsServer.URL+"/metrics", nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, "# HELP") {
+		t.Errorf("metrics listener: /metrics status = %d, want 200 with metrics", resp.StatusCode)
+	}
+	if resp, _ := do(t, "GET", metricsServer.URL+"/", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("metrics listener: / status = %d, want 404", resp.StatusCode)
+	}
+}

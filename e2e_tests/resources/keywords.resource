@@ -7,6 +7,8 @@ Library    RequestsLibrary
 
 *** Variables ***
 ${_SERVER}    ${None}
+# Each server gets an empty data directory, instead of the one used for development
+${SERVER_DATA_DIR}    ${TEMPDIR}/keybin-e2e-data
 
 
 *** Keywords ***
@@ -32,7 +34,11 @@ Start Server
 
     Make Target    ${binary}
 
-    ${process}=   Start Process   ${binary}   -debug\=true   ${server_args}
+    Remove Directory    ${SERVER_DATA_DIR}    recursive=True
+    Create Directory    ${SERVER_DATA_DIR}
+
+    ${process}=   Start Process   ${binary}   -debug\=true
+    ...    -storage.filesystem.baseDir\=${SERVER_DATA_DIR}   ${server_args}
     ...    env:GOCOVERDIR=${OUTPUT_DIR}/${suite_basename}-server.coverage.new
     ...    shell=True
 
@@ -46,6 +52,7 @@ Stop Server
     ${res}=    Wait For Process    ${_SERVER}    timeout=5s
     Log Many   ${res}   ${res.rc}   ${res.stdout}   ${res.stderr}
     Should Be Equal As Integers    ${res.rc}    0
+    Remove Directory    ${SERVER_DATA_DIR}    recursive=True
 
 Get Coverage Filename From Suite Source
     [Documentation]    Splits `${SUITE SOURCE}` into path and filename. Constructs a

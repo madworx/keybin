@@ -76,9 +76,6 @@ func normalizeEndpoint(path string) string {
 	if path == "/" {
 		return "/"
 	}
-	if strings.HasPrefix(path, "/static/") {
-		return "/static/*"
-	}
 	if strings.HasPrefix(path, "/debug/") {
 		return "/debug/*"
 	}

@@ -33,6 +33,10 @@ type Options struct {
 	// TLSCertFile and TLSKeyFile enable HTTPS when both are set.
 	TLSCertFile string
 	TLSKeyFile  string
+	// MetricsBind is the address of a separate listener for the Prometheus
+	// metrics. When empty, the metrics are served at /metrics by the main
+	// listener.
+	MetricsBind string
 }
 
 type Server struct {
@@ -91,17 +95,41 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/debug/", s.debugHandler)
 	}
 	mux.HandleFunc("/", s.rootHandler)
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./static"))))
 
-	// Expose Prometheus metrics endpoint
-	mux.Handle("/metrics", promhttp.Handler())
+	// Expose Prometheus metrics endpoint, unless it has a listener of its own
+	if s.opts.MetricsBind == "" {
+		mux.Handle("/metrics", promhttp.Handler())
+	}
 
 	// Wrap with metrics middleware
 	return metrics.HTTPMetricsMiddleware(securityHeadersMiddleware(mux))
 }
 
+// MetricsHandler returns the HTTP handler for the separate metrics listener.
+func (s *Server) MetricsHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("/metrics", promhttp.Handler())
+	return mux
+}
+
 func (s *Server) Serve() error {
 	s.server.Handler = s.Handler()
+
+	if s.opts.MetricsBind != "" {
+		listener, err := net.Listen("tcp", s.opts.MetricsBind)
+		if err != nil {
+			return fmt.Errorf("failed to listen for metrics: %w", err)
+		}
+		metricsServer := &http.Server{
+			Handler:           s.MetricsHandler(),
+			ReadHeaderTimeout: readHeaderTimeout,
+			ReadTimeout:       keyUploadTimeout,
+			IdleTimeout:       idleTimeout,
+			MaxHeaderBytes:    maxHeaderBytes,
+		}
+		go metricsServer.Serve(listener)
+		defer metricsServer.Close()
+	}
 
 	if s.opts.TLSCertFile != "" || s.opts.TLSKeyFile != "" {
 		return s.server.ListenAndServeTLS(s.opts.TLSCertFile, s.opts.TLSKeyFile)
@@ -220,6 +248,10 @@ func (s *Server) processPublicKeyUpload(w http.ResponseWriter, r *http.Request) 
 	id := uuid.New()
 	uuidStr := id.String()
 	err := s.storage.StoreKey(id, []byte(publicKey), expirationDuration)
+	if errors.Is(err, storage.ErrStorageFull) {
+		http.Error(w, storageFull, http.StatusInsufficientStorage)
+		return
+	}
 	if err != nil {
 		http.Error(w, "Failed to save the key", http.StatusInternalServerError)
 		return
@@ -246,11 +278,7 @@ func (s *Server) uuidActionHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if action == "" {
-		data, _, err := s.storage.RetrieveData(uuid)
-		if err == nil {
-			data.Close()
-		}
-		baseTemplate("Download file", infoTemplate(err == nil)).Render(s.ctx, w)
+		s.serveInfoPage(w, r, uuid)
 		return
 	}
 
@@ -273,6 +301,33 @@ func (s *Server) uuidActionHandler(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+const storageFull = "The server is out of storage space. Please try again later."
+
+func (s *Server) serveInfoPage(w http.ResponseWriter, r *http.Request, uuid uuid.UUID) {
+	if r.Method != "GET" {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	keyBytes, _, err := s.storage.RetrieveKey(uuid)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	// The fingerprint lets the owner of the key tell the sender which key to expect.
+	fingerprint := ""
+	if entity, err := crypto.ParsePublicKey(keyBytes); err == nil {
+		fingerprint = crypto.FormatFingerprint(crypto.Fingerprint(entity))
+	}
+
+	data, _, err := s.storage.RetrieveData(uuid)
+	if err == nil {
+		data.Close()
+	}
+	baseTemplate("Download file", infoTemplate(err == nil, fingerprint)).Render(s.ctx, w)
 }
 
 var _uploadTemplate templ.Component = uploadTemplate(internal.ServerAvailableDurations)
@@ -317,6 +372,8 @@ func (s *Server) uploadDataFile(w http.ResponseWriter, r *http.Request, uuid uui
 			http.Error(w, tooLarge, http.StatusRequestEntityTooLarge)
 		case errors.Is(err, storage.ErrKeyNotFound):
 			http.Error(w, err.Error(), http.StatusNotFound)
+		case errors.Is(err, storage.ErrStorageFull):
+			http.Error(w, storageFull, http.StatusInsufficientStorage)
 		default:
 			http.Error(w, "Failed to open data file for writing", http.StatusInternalServerError)
 		}

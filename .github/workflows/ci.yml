@@ -9,6 +9,8 @@ on:
 permissions:
   contents: read
 
+# Actions are pinned by commit, with the version as a comment.
+
 env:
   # Keep in sync with install-deps.sh and .devcontainer/Dockerfile
   GRYPE_VERSION: v0.124.0
@@ -21,10 +23,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
     - name: Set up Go
-      uses: actions/setup-go@v7
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
       with:
         go-version-file: go.mod
 
@@ -62,10 +64,10 @@ jobs:
       security-events: write  # Required for uploading SARIF results
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
     - name: Set up Go
-      uses: actions/setup-go@v7
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
       with:
         go-version-file: go.mod
 
@@ -83,7 +85,7 @@ jobs:
         grype dir:. --output sarif --file grype-results.sarif
 
     - name: Upload SARIF results to GitHub Security tab
-      uses: github/codeql-action/upload-sarif@v4
+      uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c  # v4.39.7
       if: always()
       with:
         sarif_file: grype-results.sarif
@@ -96,7 +98,7 @@ jobs:
         grype dir:. --output table --file vulnerability-reports/grype-report.txt
 
     - name: Upload vulnerability reports
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       if: always()
       with:
         name: vulnerability-reports
@@ -108,10 +110,10 @@ jobs:
     needs: test
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
     - name: Set up Go
-      uses: actions/setup-go@v7
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
       with:
         go-version-file: go.mod
 
@@ -140,28 +142,28 @@ jobs:
     needs: [test, vulnerability-scan]
 
     steps:
-    - uses: actions/checkout@v7
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
     - name: Set up Go
-      uses: actions/setup-go@v7
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
       with:
         go-version-file: go.mod
 
     - name: Set up Python
-      uses: actions/setup-python@v7
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
       with:
         python-version: '3.13'
 
     - name: Set up Node.js
-      uses: actions/setup-node@v7
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
       with:
-        node-version: '24'
+        node-version: '24.24.0'
 
     - name: Install Robot Framework dependencies
       run: |
         sudo apt-get update
         sudo apt-get install --assume-yes --no-install-recommends asciinema gnupg
-        pip install -r e2e_tests/resources/requirements.txt
+        pip install --require-hashes -r e2e_tests/resources/requirements.txt
         rfbrowser init firefox
 
     - name: Install Go dependencies, tools and build
@@ -175,7 +177,7 @@ jobs:
       run: make test-e2e
 
     - name: Upload E2E test results
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
       if: always()
       with:
         name: e2e-test-results

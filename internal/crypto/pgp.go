@@ -89,3 +89,15 @@ func NormalizeFingerprint(fingerprint string) string {
 	}, fingerprint)
 	return strings.TrimPrefix(fingerprint, "0X")
 }
+
+// FormatFingerprint splits a hex fingerprint into groups of four characters.
+func FormatFingerprint(fingerprint string) string {
+	var b strings.Builder
+	for i, r := range fingerprint {
+		if i > 0 && i%4 == 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}

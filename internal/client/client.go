@@ -95,22 +95,10 @@ func SanitizeForTerminal(s string) string {
 	}, s)
 }
 
-// FormatFingerprint splits a hex fingerprint into groups of four characters.
-func FormatFingerprint(fingerprint string) string {
-	var b strings.Builder
-	for i, r := range fingerprint {
-		if i > 0 && i%4 == 0 {
-			b.WriteByte(' ')
-		}
-		b.WriteRune(r)
-	}
-	return b.String()
-}
-
 // PrintKeyInfo prints the fingerprint and the user IDs of a key to stdout.
 func PrintKeyInfo(entity *openpgp.Entity) {
 	fmt.Printf("Encrypting for:\n")
-	fmt.Printf("  Fingerprint: %s\n", FormatFingerprint(crypto.Fingerprint(entity)))
+	fmt.Printf("  Fingerprint: %s\n", crypto.FormatFingerprint(crypto.Fingerprint(entity)))
 	for _, ident := range entity.Identities {
 		fmt.Printf("  User ID:     %s\n", SanitizeForTerminal(ident.Name))
 	}

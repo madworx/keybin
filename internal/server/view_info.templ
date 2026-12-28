@@ -50,13 +50,23 @@ templ baseTemplate(title string, component templ.Component) {
 	</html>
 }
 
-templ infoTemplate(downloadAvailable bool) {
+templ infoTemplate(downloadAvailable bool, fingerprint string) {
 	<h1>Download</h1>
 	if downloadAvailable {
 		<p><a href="data">Download file here</a>.</p>
 	} else {
 		<p>Your file is not yet ready for download. Please check back later.</p>
 		<p>Please give <a href=".">this link</a> to your A-One Car Service Professional. Have an A-One day.</p>
+	}
+	if fingerprint != "" {
+		<h2>Key fingerprint</h2>
+		<p><code id="fingerprint">{ fingerprint }</code></p>
+		<p>
+			Files are encrypted for the key with this fingerprint. If you own the key, check that it
+			matches the output of <code>gpg --fingerprint</code>, and give the fingerprint to the
+			sender separately from the link. Senders should compare it with the fingerprint they
+			got from you, and not rely on this page alone.
+		</p>
 	}
 }
 

@@ -325,8 +325,14 @@ Upload Using Client With Coverage
     [Documentation]    Upload using client with coverage
     [Arguments]    ${submit_url_base}    ${datafile}    ${suite_basename}
     Create Directory    ${OUTPUT_DIR}/${suite_basename}-client.coverage.new
+    ${client_command}=    Catenate
+    ...    ./dist/client-coverage
+    ...    -url    ${submit_url_base}
+    ...    -filename    ${datafile}
+    ...    -fingerprint    ${ALICE_FINGERPRINT}
+    ...    -compress
     ${res}=    Run Process    asciinema    rec    --overwrite    -c
-    ...    ./dist/client-coverage -url ${submit_url_base} -filename ${datafile} -fingerprint ${ALICE_FINGERPRINT} -compress
+    ...    ${client_command}
     ...    ${OUTPUT_DIR}/${suite_basename}-client.asciinema
     ...    env:GOCOVERDIR=${OUTPUT_DIR}/${suite_basename}-client.coverage.new
     ...    shell=True
