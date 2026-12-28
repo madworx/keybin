@@ -23,6 +23,10 @@
       ]
     }
   },
+  "mounts": [
+    // Keep Claude Code sessions, history and memory when the container is rebuilt
+    "source=claude-home-${devcontainerId},target=/home/vscode/.claude,type=volume"
+  ],
   "forwardPorts": [
     9898
   ],

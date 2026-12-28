@@ -23,3 +23,7 @@ RUN rfbrowser init firefox
 
 # Login shells reset PATH, so add the virtualenv there as well
 RUN echo 'export PATH="/opt/venv/bin:${PATH}"' > /etc/profile.d/venv.sh
+
+# Mount point for the volume in devcontainer.json. A new volume takes over the
+# ownership of this directory; without it, the volume would belong to root.
+RUN mkdir -p /home/vscode/.claude && chown vscode:vscode /home/vscode/.claude
