@@ -15,6 +15,7 @@
       // so they are pinned to reviewed versions. Update the versions here.
       "extensions": [
         "a-h.templ@0.0.35",
+        "anthropic.claude-code@2.1.358",
         "d-biehl.robotcode@2.9.0",
         "github.copilot",
         "github.vscode-github-actions@0.32.3",
