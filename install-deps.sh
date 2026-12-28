@@ -29,7 +29,7 @@ echo "f111e315cd71056b116302342553dd765b7297579ed511f111d0cedb442aeda6 e2e_tests
 chmod +x e2e_tests/resources/agg.download
 mv e2e_tests/resources/agg.download e2e_tests/resources/agg
 
-# Install Grype vulnerability scanner (same version as in .devcontainer/Dockerfile and .github/workflows/ci.yml)
+# Install Grype vulnerability scanner (same version as in .devcontainer/Dockerfile)
 grype_version=v0.124.0
 curl -sSfL "https://raw.githubusercontent.com/anchore/grype/${grype_version}/install.sh" | sudo sh -s -- -b /usr/local/bin "${grype_version}"
 

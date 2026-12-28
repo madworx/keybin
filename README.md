@@ -145,10 +145,9 @@ Everything the build downloads is pinned, so updates are explicit changes:
 | Go modules | `go.mod`, `go.sum` | `make upgrade-deps` |
 | Go toolchain | `go.mod`, `.devcontainer/Dockerfile` (version + checksum) | Checksums at https://go.dev/dl/ |
 | Python packages | `e2e_tests/resources/requirements.txt` (hashes) | Edit `requirements.in`, then run the `pip-compile` command at the top of that file |
-| Node.js | `.devcontainer/Dockerfile` (version + checksum), `.github/workflows/ci.yml` | Checksums in `SHASUMS256.txt` of the release |
+| Node.js | `.devcontainer/Dockerfile` (version + checksum) | Checksums in `SHASUMS256.txt` of the release |
 | Dev container base image | `.devcontainer/Dockerfile` (digest) | `docker buildx imagetools inspect <image>:<tag>` |
-| Grype, govulncheck, staticcheck, gofumpt, air, agg | `install-deps.sh`, `.devcontainer/Dockerfile`, `.github/workflows/ci.yml` | Change the version (and checksum for agg) |
-| GitHub Actions | `.github/workflows/ci.yml` (commit SHA) | Replace SHA and version comment |
+| Grype, govulncheck, staticcheck, gofumpt, air, agg | `install-deps.sh`, `.devcontainer/Dockerfile` | Change the version (and checksum for agg) |
 
 ### Project Structure
 
