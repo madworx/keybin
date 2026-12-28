@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,7 +57,7 @@ func (f *FileSystemStorage) StoreKey(uuid uuid.UUID, keyBytes []byte, ttl time.D
 		return err
 	}
 
-	tempKeyPath := filepath.Join(dirPath, "."+uuidStr+".key")
+	tempKeyPath := filepath.Join(dirPath, tempFilePrefix+uuidStr+".key")
 	err := os.WriteFile(tempKeyPath, keyBytes, 0o600)
 	if err != nil {
 		return err
@@ -70,6 +71,7 @@ func (f *FileSystemStorage) StoreKey(uuid uuid.UUID, keyBytes []byte, ttl time.D
 	}
 
 	if err := os.Rename(tempKeyPath, keyPath); err != nil {
+		os.Remove(tempKeyPath)
 		return err
 	}
 
@@ -84,13 +86,13 @@ func (f *FileSystemStorage) RetrieveKey(uuid uuid.UUID) (data []byte, expires ti
 	info, err := os.Stat(keyPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, time.Time{}, errors.New("key not found or expired")
+			return nil, time.Time{}, ErrKeyNotFound
 		}
 		return nil, time.Time{}, errors.New("internal server error")
 	}
 
 	if time.Now().After(info.ModTime()) {
-		return nil, time.Time{}, errors.New("key not found or expired")
+		return nil, time.Time{}, ErrKeyNotFound
 	}
 
 	data, err = os.ReadFile(keyPath)
@@ -106,7 +108,7 @@ func (f *FileSystemStorage) getDirPath(uuid uuid.UUID) string {
 	return filepath.Join(f.baseDir, uuidStr[:3], uuidStr[3:6], uuidStr[6:8])
 }
 
-func (f *FileSystemStorage) StoreData(uuid uuid.UUID, data io.Reader) error {
+func (f *FileSystemStorage) StoreData(uuid uuid.UUID, data io.Reader) (err error) {
 	// Validate that we have a corresponding, and valid key.
 	_, keyExpires, err := f.RetrieveKey(uuid)
 	if err != nil {
@@ -116,36 +118,72 @@ func (f *FileSystemStorage) StoreData(uuid uuid.UUID, data io.Reader) error {
 	dirPath := f.getDirPath(uuid)
 	uuidStr := uuid.String()
 	dataFilePath := filepath.Join(dirPath, uuidStr)
-	outFile, err := os.OpenFile(dataFilePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return fmt.Errorf("failed to open data file for writing")
-	}
-	defer outFile.Close()
 
-	_, err = io.Copy(outFile, data)
+	// Write to a temporary file and rename it into place, so that readers
+	// never see a partial file and a failed upload leaves existing data intact.
+	tempFile, err := os.CreateTemp(dirPath, tempFilePrefix+uuidStr+".data-*")
 	if err != nil {
-		return fmt.Errorf("failed to write data file")
+		return fmt.Errorf("failed to open data file for writing: %w", err)
 	}
+	tempPath := tempFile.Name()
+	defer func() {
+		if err != nil {
+			tempFile.Close()
+			os.Remove(tempPath)
+		}
+	}()
 
-	return os.Chtimes(dataFilePath, keyExpires, keyExpires)
+	if _, err = io.Copy(tempFile, data); err != nil {
+		return fmt.Errorf("failed to write data file: %w", err)
+	}
+	if err = tempFile.Close(); err != nil {
+		return fmt.Errorf("failed to write data file: %w", err)
+	}
+	if err = os.Chtimes(tempPath, keyExpires, keyExpires); err != nil {
+		return err
+	}
+	return os.Rename(tempPath, dataFilePath)
 }
 
-func (f *FileSystemStorage) RetrieveData(uuid uuid.UUID) (reader io.Reader, length int64, err error) {
+func (f *FileSystemStorage) RetrieveData(uuid uuid.UUID) (reader io.ReadCloser, length int64, err error) {
 	dirPath := f.getDirPath(uuid)
 	dataPath := filepath.Join(dirPath, uuid.String())
 
-	info, err := os.Stat(dataPath)
+	file, err := os.Open(dataPath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, 0, errors.New("data not found or expired")
+			return nil, 0, ErrDataNotFound
 		}
 		return nil, 0, errors.New("internal server error")
 	}
-	if time.Now().After(info.ModTime()) {
-		return nil, 0, errors.New("data not found or expired")
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, 0, errors.New("internal server error")
 	}
-	file, err := os.Open(dataPath)
-	return file, info.Size(), err
+	if time.Now().After(info.ModTime()) {
+		file.Close()
+		return nil, 0, ErrDataNotFound
+	}
+	return file, info.Size(), nil
+}
+
+// tempFilePrefix marks files that are still being written.
+const tempFilePrefix = "."
+
+// staleTempFileAge is how long after its modification time an abandoned
+// temporary file (e.g. left behind by a crash) is removed.
+const staleTempFileAge = 24 * time.Hour
+
+// isExpired tells whether the cleanup job should remove a file. The
+// modification time of a stored file is its expiration time. Temporary files
+// are being written to, which keeps their modification time at "now", so they
+// are only removed once they have been left untouched for a long time.
+func isExpired(info os.FileInfo, now time.Time) bool {
+	if strings.HasPrefix(info.Name(), tempFilePrefix) {
+		return now.After(info.ModTime().Add(staleTempFileAge))
+	}
+	return now.After(info.ModTime())
 }
 
 func cleanupExpiredFiles(ctx context.Context, storageDir string) {
@@ -171,7 +209,7 @@ func cleanupExpiredFiles(ctx context.Context, storageDir string) {
 				if info.IsDir() {
 					return nil
 				}
-				if time.Now().After(info.ModTime()) {
+				if isExpired(info, time.Now()) {
 					if removeErr := os.Remove(path); removeErr == nil {
 						filesRemoved++
 
@@ -188,7 +226,6 @@ func cleanupExpiredFiles(ctx context.Context, storageDir string) {
 				// TODO: Add empty directory pruning code as well
 				return nil
 			})
-
 			if err != nil {
 				metrics.CleanupErrors.Inc()
 			}

@@ -10,6 +10,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 	"github.com/google/uuid"
 	"github.com/madworx/keybin/internal"
 	"github.com/madworx/keybin/internal/client"
@@ -128,7 +131,12 @@ func main() {
 		}
 		fmt.Println(string(json))
 	*/
-	p := []byte("publikKey")
+	// The server only accepts valid keys.
+	p, err := generatePublicKey()
+	if err != nil {
+		fmt.Println("Error generating PGP key:", err)
+		os.Exit(1)
+	}
 	d := internal.ServerAvailableDurations[0].String()
 
 	var wg sync.WaitGroup
@@ -182,7 +190,8 @@ func main() {
 					storeKeyRaw:  storeKeyDurations,
 					getKeyRaw:    getKeyDurations,
 					getIndexRaw:  getIndexDurations,
-					storeDataRaw: storeDataDurations}
+					storeDataRaw: storeDataDurations,
+				}
 			}(rawStatsChan)
 		}
 		wg.Wait()
@@ -212,6 +221,27 @@ func main() {
 				p, storeKeyPercentiles[p], getKeyPercentiles[p], getIndexPercentiles[p], storeDataPercentiles[p])
 		}
 	}
+}
+
+// generatePublicKey creates a new PGP key and returns its ASCII armored public part.
+func generatePublicKey() ([]byte, error) {
+	entity, err := openpgp.NewEntity("Keybin Benchmark", "", "benchmark@keybin.invalid",
+		&packet.Config{Algorithm: packet.PubKeyAlgoEdDSA})
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	w, err := armor.Encode(&buf, openpgp.PublicKeyType, nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := entity.Serialize(w); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 func calculatePercentiles(durations []time.Duration, percentiles []int) map[int]time.Duration {

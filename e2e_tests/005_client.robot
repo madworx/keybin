@@ -14,7 +14,8 @@ Test Teardown       Test Teardown
 *** Variables ***
 ${TEST_FILE}                ${OUTPUT_DIR}/test_upload.txt
 ${NONEXISTENT_FILE}         ${OUTPUT_DIR}/does_not_exist.txt
-${INVALID_SERVER}           http://example.com
+${INVALID_SERVER}           https://example.com
+${INSECURE_SERVER}          http://example.com
 
 # Exit codes (must match cmd/client/main.go)
 ${EXIT_USAGE_ERROR}         1
@@ -60,6 +61,17 @@ Client: Fail when connecting to non-keybin server
     ...    -filename    ${TEST_FILE}
     Log Many    ${res}    ${res.stdout}    ${res.stderr}    ${res.rc}
     Should Be Equal As Strings    ${res.rc}    ${EXIT_INVALID_SERVER}
+
+Client: Refuse plain HTTP to a remote server
+    [Documentation]    Test client refuses to fetch the key over unencrypted HTTP, unless it is the local machine
+    Create File    ${TEST_FILE}    Test content
+
+    ${res}=    Run Client With Coverage
+    ...    -url    ${INSECURE_SERVER}
+    ...    -filename    ${TEST_FILE}
+    Log Many    ${res}    ${res.stdout}    ${res.stderr}    ${res.rc}
+    Should Be Equal As Strings    ${res.rc}    ${EXIT_USAGE_ERROR}
+    Should Contain    ${res.stdout}    refusing to use plain HTTP
 
 Client: Fail when server is unreachable
     [Documentation]    Test client fails with network error when server cannot be reached

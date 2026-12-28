@@ -23,7 +23,7 @@ func TestHTMLValidation_UploadPage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create dummy storage: %v", err)
 	}
-	srv := New(store, nil, false)
+	srv := New(store, nil, Options{})
 
 	req := httptest.NewRequest("GET", "/", nil)
 	w := httptest.NewRecorder()
@@ -64,7 +64,7 @@ func TestHTMLValidation_InfoPageNotReady(t *testing.T) {
 		t.Fatalf("Failed to create filesystem storage: %v", err)
 	}
 	defer store.Close()
-	srv := New(store, nil, false)
+	srv := New(store, nil, Options{})
 
 	// Store a key but no data
 	testUUID := uuid.New()
@@ -103,7 +103,7 @@ func TestHTMLValidation_InfoPageReady(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create dummy storage: %v", err)
 	}
-	srv := New(store, nil, false)
+	srv := New(store, nil, Options{})
 
 	// Store both key and data
 	testUUID := uuid.New()
@@ -146,7 +146,7 @@ func TestHTMLValidation_AllPagesHaveDoctype(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create dummy storage: %v", err)
 	}
-	srv := New(store, nil, false)
+	srv := New(store, nil, Options{})
 
 	testCases := []struct {
 		name   string
@@ -205,11 +205,11 @@ func TestHTMLValidation_FormSubmission(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create dummy storage: %v", err)
 	}
-	srv := New(store, nil, false)
+	srv := New(store, nil, Options{})
 
 	// Test form submission
 	formData := url.Values{}
-	formData.Set("publicKey", "-----BEGIN PGP PUBLIC KEY BLOCK-----\ntest\n-----END PGP PUBLIC KEY BLOCK-----")
+	formData.Set("publicKey", string(alicePublicKey(t)))
 	formData.Set("duration", internal.ServerAvailableDurations[0].String())
 
 	req := httptest.NewRequest("POST", "/", strings.NewReader(formData.Encode()))

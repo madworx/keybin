@@ -12,6 +12,8 @@ Suite Teardown      Teardown Suite
 ${DOWNLOADED_FILE}      ${None}
 ${DATAFILE_HASH}        ${None}
 ${_SUITE_VIDEO}         ${None}
+# Fingerprint of the key in resources/openpgp-alice-public.pem
+${ALICE_FINGERPRINT}    EB85BB5FA33A75E15E944E63F231550C4F47E38E
 
 
 *** Test Cases ***
@@ -324,7 +326,7 @@ Upload Using Client With Coverage
     [Arguments]    ${submit_url_base}    ${datafile}    ${suite_basename}
     Create Directory    ${OUTPUT_DIR}/${suite_basename}-client.coverage.new
     ${res}=    Run Process    asciinema    rec    --overwrite    -c
-    ...    ./dist/client-coverage -url ${submit_url_base} -filename ${datafile}
+    ...    ./dist/client-coverage -url ${submit_url_base} -filename ${datafile} -fingerprint ${ALICE_FINGERPRINT} -compress
     ...    ${OUTPUT_DIR}/${suite_basename}-client.asciinema
     ...    env:GOCOVERDIR=${OUTPUT_DIR}/${suite_basename}-client.coverage.new
     ...    shell=True

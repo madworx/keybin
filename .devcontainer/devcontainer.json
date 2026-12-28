@@ -6,7 +6,9 @@
   },
   "customizations": {
     "vscode": {
-      "settings": {},
+      "settings": {
+        "python.defaultInterpreterPath": "/opt/venv/bin/python"
+      },
       "extensions": [
         "a-h.templ",
         "d-biehl.robotcode",

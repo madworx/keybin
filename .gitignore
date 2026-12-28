@@ -1,6 +1,7 @@
 .gomodtidy
 .lint-go.done
 e2e_tests/resources/agg
+e2e_tests/resources/agg.download
 **/__debug_bin*
 **/*_templ.go
 **/__pycache__

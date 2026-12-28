@@ -1,14 +1,17 @@
 package client
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
@@ -29,7 +32,7 @@ func DownloadPublicKey(urlStr string) ([]byte, time.Duration, error) {
 	}
 
 	startTime := time.Now()
-	resp, err := http.Get(parsedURL.String())
+	resp, err := downloadHTTPClient.Get(parsedURL.String())
 	responseTime := time.Since(startTime)
 	if err != nil {
 		return nil, -1, err
@@ -48,21 +51,75 @@ func DownloadPublicKey(urlStr string) ([]byte, time.Duration, error) {
 	return body, responseTime, nil
 }
 
-func EncryptAndUpload(url, filename string, publicKey []byte) error {
-	entityList, err := crypto.LoadPublicKey(publicKey)
+// ErrInsecureURL is returned by CheckServerURL for URLs that would expose the transfer.
+var ErrInsecureURL = errors.New("insecure URL")
+
+// CheckServerURL verifies that the server URL uses HTTPS. Plain HTTP offers
+// no protection against someone on the network replacing the public key, so
+// it is only accepted for the local machine, or when allowHTTP is set.
+func CheckServerURL(urlStr string, allowHTTP bool) error {
+	parsedURL, err := url.Parse(urlStr)
 	if err != nil {
-		return fmt.Errorf("failed to load public key: %w", err)
+		return err
 	}
-
-	// Print information on the public key to stdout:
-	fmt.Printf("Encrypting for:\n")
-	for _, entity := range entityList {
-		for _, ident := range entity.Identities {
-			fmt.Printf("  Key ID:  %s\n", entity.PrimaryKey.KeyIdString())
-			fmt.Printf("  User ID: %s\n", ident.Name)
+	switch parsedURL.Scheme {
+	case "https":
+		return nil
+	case "http":
+		if allowHTTP || isLoopbackHost(parsedURL.Hostname()) {
+			return nil
 		}
+		return fmt.Errorf("%w: refusing to use plain HTTP for %s", ErrInsecureURL, parsedURL.Host)
+	default:
+		return fmt.Errorf("%w: unsupported URL scheme %q", ErrInsecureURL, parsedURL.Scheme)
 	}
+}
 
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// SanitizeForTerminal replaces control characters and other non-printable
+// characters. User IDs are chosen by whoever created the key, and must not be
+// able to send escape sequences to the terminal.
+func SanitizeForTerminal(s string) string {
+	return strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return '?'
+		}
+		return r
+	}, s)
+}
+
+// FormatFingerprint splits a hex fingerprint into groups of four characters.
+func FormatFingerprint(fingerprint string) string {
+	var b strings.Builder
+	for i, r := range fingerprint {
+		if i > 0 && i%4 == 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// PrintKeyInfo prints the fingerprint and the user IDs of a key to stdout.
+func PrintKeyInfo(entity *openpgp.Entity) {
+	fmt.Printf("Encrypting for:\n")
+	fmt.Printf("  Fingerprint: %s\n", FormatFingerprint(crypto.Fingerprint(entity)))
+	for _, ident := range entity.Identities {
+		fmt.Printf("  User ID:     %s\n", SanitizeForTerminal(ident.Name))
+	}
+}
+
+// EncryptAndUpload encrypts a file for the given key and uploads it to dataURL.
+// Compression is optional, since the size of compressed data reveals
+// information about its content.
+func EncryptAndUpload(dataURL, filename string, recipient *openpgp.Entity, compress bool) error {
 	inFile, err := os.Open(filename)
 	if err != nil {
 		return fmt.Errorf("failed to open file: %w", err)
@@ -81,16 +138,18 @@ func EncryptAndUpload(url, filename string, publicKey []byte) error {
 	progressBar.Set(pb.Bytes, true)
 	proxyReader := progressBar.NewProxyReader(inFile)
 
+	config := &packet.Config{DefaultCompressionAlgo: packet.CompressionNone}
+	if compress {
+		config.DefaultCompressionAlgo = packet.CompressionZIP
+		config.CompressionConfig = &packet.CompressionConfig{Level: 9}
+	}
+
 	pr, pw := io.Pipe()
 
 	go func() {
 		defer pw.Close()
-		w, err := openpgp.Encrypt(pw, entityList, nil,
-			&openpgp.FileHints{IsBinary: true},
-			&packet.Config{
-				DefaultCompressionAlgo: packet.CompressionZIP,
-				CompressionConfig:      &packet.CompressionConfig{Level: 9},
-			})
+		w, err := openpgp.Encrypt(pw, openpgp.EntityList{recipient}, nil,
+			&openpgp.FileHints{IsBinary: true}, config)
 		if err != nil {
 			pw.CloseWithError(fmt.Errorf("failed to initialize encryption: %w", err))
 			return
@@ -105,10 +164,14 @@ func EncryptAndUpload(url, filename string, publicKey []byte) error {
 		}
 		progressBar.Finish()
 	}()
-	url = url + "data" // TODO: fixme
-	uploadedCount, err := UploadEncryptedData(url, pr)
+	uploadedCount, err := UploadEncryptedData(dataURL, pr)
+	// Unblock the encryption goroutine if the upload stopped early.
+	pr.CloseWithError(err)
+	if err != nil {
+		return err
+	}
 	fmt.Printf("Uploaded %d bytes. (%.2f %%)\n", uploadedCount, float64(uploadedCount)/float64(fileSize)*100)
-	return err
+	return nil
 }
 
 func UploadEncryptedData(url string, data io.Reader) (int64, error) {
@@ -174,8 +237,26 @@ func UploadPublicKey(baseURL *string, publicKey *[]byte, duration *string) (uuid
 }
 
 var reUUIDLocation = regexp.MustCompile(`\/([^\/]+)\/$`)
+
+// Requests are never redirected when uploading: the encrypted file and the
+// public key must only go to the server that was asked for.
 var uploadHTTPClient = &http.Client{
 	CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		return http.ErrUseLastResponse
+	},
+}
+
+// Downloading the public key is a small request, so it gets a timeout. Redirects
+// are followed, but never from HTTPS to something else.
+var downloadHTTPClient = &http.Client{
+	Timeout: 30 * time.Second,
+	CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		if via[0].URL.Scheme == "https" && req.URL.Scheme != "https" {
+			return errors.New("refusing redirect from HTTPS to an insecure URL")
+		}
+		return nil
 	},
 }

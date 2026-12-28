@@ -116,7 +116,7 @@ class GoTestSuiteBuilder(SuiteVisitor):
             )
             return result.stdout.strip()
         except Exception as e:
-            logger.warning(f"Failed to get module name: {e}")
+            logger.warn(f"Failed to get module name: {e}")
             return None
 
     def _discover_go_tests(self):

@@ -43,7 +43,6 @@ func testStorage_RetrieveData(t *testing.T, storage StorageProvider) {
 }
 
 func testStorage_RetrieveKey(t *testing.T, storage StorageProvider) {
-
 	type args struct {
 		uuid       uuid.UUID
 		forceStore bool

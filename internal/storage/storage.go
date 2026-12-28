@@ -1,10 +1,17 @@
 package storage
 
 import (
+	"errors"
 	"io"
 	"time"
 
 	"github.com/google/uuid"
+)
+
+// Returned when a key or data file does not exist, or has expired.
+var (
+	ErrKeyNotFound  = errors.New("key not found or expired")
+	ErrDataNotFound = errors.New("data not found or expired")
 )
 
 type StorageProvider interface {
@@ -26,8 +33,9 @@ type StorageProvider interface {
 	StoreData(uuid uuid.UUID, data io.Reader) error
 
 	// RetrieveData retrieves the data identified by uuid.
-	// Returns an io.Reader for the data, length of data, and an error if the retrieval fails.
-	RetrieveData(uuid uuid.UUID) (data io.Reader, length int64, err error)
+	// Returns a reader for the data, length of data, and an error if the retrieval fails.
+	// The caller must close the returned reader.
+	RetrieveData(uuid uuid.UUID) (data io.ReadCloser, length int64, err error)
 
 	// Close the storage provider.
 	Close() error

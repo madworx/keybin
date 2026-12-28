@@ -9,8 +9,7 @@ import (
 	"github.com/google/uuid"
 )
 
-type DummyStorage struct {
-}
+type DummyStorage struct{}
 
 func NewDummyStorage() (*DummyStorage, error) {
 	return &DummyStorage{}, nil
@@ -40,11 +39,13 @@ func (f *DummyStorage) StoreData(uuid uuid.UUID, data io.Reader) error {
 	return err
 }
 
-var dummyData []byte = []byte("dummyData")
-var dummyDataLength int64 = int64(len(dummyData))
+var (
+	dummyData       []byte = []byte("dummyData")
+	dummyDataLength int64  = int64(len(dummyData))
+)
 
-func (f *DummyStorage) RetrieveData(uuid uuid.UUID) (reader io.Reader, length int64, err error) {
-	b := bytes.NewReader(dummyData)
+func (f *DummyStorage) RetrieveData(uuid uuid.UUID) (reader io.ReadCloser, length int64, err error) {
+	b := io.NopCloser(bytes.NewReader(dummyData))
 	return b, dummyDataLength, nil
 }
 

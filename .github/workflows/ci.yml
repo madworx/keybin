@@ -1,0 +1,183 @@
+name: CI/CD Pipeline
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+env:
+  # Keep in sync with install-deps.sh and .devcontainer/Dockerfile
+  GRYPE_VERSION: v0.124.0
+  GOVULNCHECK_VERSION: v1.11.0
+  STATICCHECK_VERSION: v0.8.2
+  GOFUMPT_VERSION: v0.12.0
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+
+    - name: Install dependencies
+      run: |
+        go mod download
+        # Same version of the templ generator as the runtime library in go.mod
+        go install "github.com/a-h/templ/cmd/templ@$(go list -m -f '{{.Version}}' github.com/a-h/templ)"
+
+    - name: Generate templates
+      run: templ generate
+
+    - name: Run unit tests
+      run: make test
+
+    - name: Build binaries
+      run: make all dist/benchmark
+
+    - name: Run linting
+      run: |
+        go install "honnef.co/go/tools/cmd/staticcheck@${STATICCHECK_VERSION}"
+        go install "mvdan.cc/gofumpt@${GOFUMPT_VERSION}"
+        make lint-go
+
+    - name: Check for known vulnerabilities in Go code and standard library
+      run: |
+        go install "golang.org/x/vuln/cmd/govulncheck@${GOVULNCHECK_VERSION}"
+        make vuln-check
+
+  vulnerability-scan:
+    runs-on: ubuntu-latest
+    needs: test
+    permissions:
+      contents: read
+      security-events: write  # Required for uploading SARIF results
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+
+    - name: Install Grype
+      run: |
+        curl -sSfL "https://raw.githubusercontent.com/anchore/grype/${GRYPE_VERSION}/install.sh" | sh -s -- -b /usr/local/bin "${GRYPE_VERSION}"
+
+    - name: Run vulnerability scan
+      run: |
+        grype dir:. --fail-on=medium --output table
+
+    - name: Generate SARIF report
+      if: always()
+      run: |
+        grype dir:. --output sarif --file grype-results.sarif
+
+    - name: Upload SARIF results to GitHub Security tab
+      uses: github/codeql-action/upload-sarif@v4
+      if: always()
+      with:
+        sarif_file: grype-results.sarif
+
+    - name: Generate vulnerability report artifact
+      if: always()
+      run: |
+        mkdir -p vulnerability-reports
+        grype dir:. --output json --file vulnerability-reports/grype-report.json
+        grype dir:. --output table --file vulnerability-reports/grype-report.txt
+
+    - name: Upload vulnerability reports
+      uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: vulnerability-reports
+        path: vulnerability-reports/
+        retention-days: 30
+
+  binary-scan:
+    runs-on: ubuntu-latest
+    needs: test
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+
+    - name: Install dependencies and build
+      run: |
+        go mod download
+        go install "github.com/a-h/templ/cmd/templ@$(go list -m -f '{{.Version}}' github.com/a-h/templ)"
+        templ generate
+        make all dist/benchmark
+
+    - name: Install Grype
+      run: |
+        curl -sSfL "https://raw.githubusercontent.com/anchore/grype/${GRYPE_VERSION}/install.sh" | sh -s -- -b /usr/local/bin "${GRYPE_VERSION}"
+
+    - name: Scan server binary
+      run: grype dist/server --fail-on=medium
+
+    - name: Scan client binary
+      run: grype dist/client --fail-on=medium
+
+    - name: Scan benchmark binary
+      run: grype dist/benchmark --fail-on=medium
+
+  e2e-tests:
+    runs-on: ubuntu-latest
+    needs: [test, vulnerability-scan]
+
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: Set up Go
+      uses: actions/setup-go@v7
+      with:
+        go-version-file: go.mod
+
+    - name: Set up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: '3.13'
+
+    - name: Set up Node.js
+      uses: actions/setup-node@v7
+      with:
+        node-version: '24'
+
+    - name: Install Robot Framework dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install --assume-yes --no-install-recommends asciinema gnupg
+        pip install -r e2e_tests/resources/requirements.txt
+        rfbrowser init firefox
+
+    - name: Install Go dependencies, tools and build
+      run: |
+        go mod download
+        sh ./install-deps.sh
+        templ generate
+        make all
+
+    - name: Run E2E tests
+      run: make test-e2e
+
+    - name: Upload E2E test results
+      uses: actions/upload-artifact@v7
+      if: always()
+      with:
+        name: e2e-test-results
+        path: e2e_tests/results/
+        retention-days: 30

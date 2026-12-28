@@ -41,7 +41,7 @@ Start Server
 Stop Server
     [Documentation]    Stops the server process and generate old
     ...    style coverage file.
-    GET    http://localhost:9898/debug/shutdown
+    POST    http://localhost:9898/debug/shutdown
 
     ${res}=    Wait For Process    ${_SERVER}    timeout=5s
     Log Many   ${res}   ${res.rc}   ${res.stdout}   ${res.stderr}

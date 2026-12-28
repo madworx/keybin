@@ -29,6 +29,22 @@ func (rw *responseWriter) Write(b []byte) (int, error) {
 	return rw.ResponseWriter.Write(b)
 }
 
+// Unwrap gives http.ResponseController access to the underlying ResponseWriter.
+func (rw *responseWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
+}
+
+// normalizeMethod keeps the number of distinct label values bounded: clients
+// can send any string as the request method.
+func normalizeMethod(method string) string {
+	switch method {
+	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
+		http.MethodDelete, http.MethodOptions:
+		return method
+	}
+	return "OTHER"
+}
+
 // HTTPMetricsMiddleware wraps an HTTP handler with metrics collection
 func HTTPMetricsMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -48,9 +64,10 @@ func HTTPMetricsMiddleware(next http.Handler) http.Handler {
 		duration := time.Since(start)
 		endpoint := normalizeEndpoint(r.URL.Path)
 		status := strconv.Itoa(wrapped.statusCode)
+		method := normalizeMethod(r.Method)
 
-		HTTPRequestDuration.WithLabelValues(r.Method, endpoint, status).Observe(duration.Seconds())
-		HTTPRequestsTotal.WithLabelValues(r.Method, endpoint, status).Inc()
+		HTTPRequestDuration.WithLabelValues(method, endpoint, status).Observe(duration.Seconds())
+		HTTPRequestsTotal.WithLabelValues(method, endpoint, status).Inc()
 	})
 }
 

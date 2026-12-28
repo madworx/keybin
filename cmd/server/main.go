@@ -3,7 +3,12 @@ package main
 import (
 	"flag"
 	"fmt"
+	"math"
 	"net/http"
+	"os"
+	"time"
+
+	"github.com/dustin/go-humanize"
 
 	"github.com/madworx/keybin/internal/server"
 	"github.com/madworx/keybin/internal/storage"
@@ -19,7 +24,26 @@ func main() {
 	filesystemBaseDir := flag.String("storage.filesystem.baseDir", "./.data", "Base directory for filesystem storage provider")
 	enableDebugging := flag.Bool("debug", false, "Enable debugging (ONLY FOR DEVELOPMENT USE)")
 
+	maxUploadSize := flag.String("upload.maxSize", "1GiB", "Maximum size of an uploaded data file, e.g. '500MB' or '2GiB' ('0' for no limit)")
+	transferTimeout := flag.Duration("http.transferTimeout", time.Hour, "Maximum duration of a data file upload or download ('0' for no limit)")
+	tlsCert := flag.String("http.tls.cert", "", "TLS certificate file (PEM). Enables HTTPS together with -http.tls.key")
+	tlsKey := flag.String("http.tls.key", "", "TLS private key file (PEM). Enables HTTPS together with -http.tls.cert")
+
 	flag.Parse()
+
+	maxUploadBytes, err := humanize.ParseBytes(*maxUploadSize)
+	if err != nil || maxUploadBytes > math.MaxInt64 {
+		fmt.Fprintf(os.Stderr, "invalid value %q for -upload.maxSize\n", *maxUploadSize)
+		os.Exit(2)
+	}
+	if *transferTimeout < 0 {
+		fmt.Fprintln(os.Stderr, "-http.transferTimeout must not be negative")
+		os.Exit(2)
+	}
+	if (*tlsCert == "") != (*tlsKey == "") {
+		fmt.Fprintln(os.Stderr, "-http.tls.cert and -http.tls.key must be given together")
+		os.Exit(2)
+	}
 
 	switch *storageType {
 	case "filesystem":
@@ -39,7 +63,13 @@ func main() {
 	serverConfig := &http.Server{
 		Addr: *httpBind,
 	}
-	server := server.New(instrumentedStorage, serverConfig, *enableDebugging)
+	server := server.New(instrumentedStorage, serverConfig, server.Options{
+		Debug:           *enableDebugging,
+		MaxUploadSize:   int64(maxUploadBytes),
+		TransferTimeout: *transferTimeout,
+		TLSCertFile:     *tlsCert,
+		TLSKeyFile:      *tlsKey,
+	})
 
 	err = server.Serve()
 	if err != nil && err != http.ErrServerClosed {

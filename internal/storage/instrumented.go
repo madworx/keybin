@@ -58,7 +58,7 @@ func (s *InstrumentedStorage) StoreData(uuid uuid.UUID, data io.Reader) error {
 	return err
 }
 
-func (s *InstrumentedStorage) RetrieveData(uuid uuid.UUID) (io.Reader, int64, error) {
+func (s *InstrumentedStorage) RetrieveData(uuid uuid.UUID) (io.ReadCloser, int64, error) {
 	start := time.Now()
 	reader, length, err := s.provider.RetrieveData(uuid)
 	metrics.RecordStorageOperation("retrieve_data", time.Since(start), err)

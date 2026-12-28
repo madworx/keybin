@@ -1,6 +1,6 @@
-FROM mcr.microsoft.com/devcontainers/go:1.25
+FROM mcr.microsoft.com/devcontainers/go:1.27
 
-RUN curl -fsSL https://deb.nodesource.com/setup_21.x \
+RUN curl -fsSL https://deb.nodesource.com/setup_24.x \
     | sudo bash - \
     && sudo apt-get install --assume-yes --no-install-recommends nodejs
 
@@ -10,7 +10,8 @@ RUN sudo apt-get update \
     asciinema
 
 # Install Grype vulnerability scanner
-RUN curl -sSfL https://raw.githubusercontent.com/anchore/grype/main/install.sh | sh -s -- -b /usr/local/bin
+ARG GRYPE_VERSION=v0.124.0
+RUN curl -sSfL "https://raw.githubusercontent.com/anchore/grype/${GRYPE_VERSION}/install.sh" | sh -s -- -b /usr/local/bin "${GRYPE_VERSION}"
 
 # Use a virtualenv, since pip cannot upgrade Python packages installed by Debian
 RUN python3 -m venv /opt/venv

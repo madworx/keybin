@@ -2,8 +2,10 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -12,38 +14,80 @@ import (
 	"github.com/a-h/templ"
 	"github.com/google/uuid"
 	"github.com/madworx/keybin/internal"
+	"github.com/madworx/keybin/internal/crypto"
 	"github.com/madworx/keybin/internal/metrics"
 	"github.com/madworx/keybin/internal/storage"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
 
+// Options holds the optional settings of a Server.
+type Options struct {
+	// Debug enables the /debug/ endpoints. Only for development use.
+	Debug bool
+	// MaxUploadSize is the maximum size in bytes of an uploaded data file.
+	// Zero means no limit.
+	MaxUploadSize int64
+	// TransferTimeout is the maximum time a data file upload or download
+	// may take. Zero means no limit.
+	TransferTimeout time.Duration
+	// TLSCertFile and TLSKeyFile enable HTTPS when both are set.
+	TLSCertFile string
+	TLSKeyFile  string
+}
+
 type Server struct {
 	storage storage.StorageProvider
 	server  *http.Server
 	ctx     context.Context
-	debug   bool
+	opts    Options
 }
 
-func New(storageProvider storage.StorageProvider, serverConfig *http.Server, debug bool) *Server {
+const (
+	// Time allowed for a client to send the request headers.
+	readHeaderTimeout = 10 * time.Second
+	// Time an idle keep-alive connection is kept open.
+	idleTimeout = 2 * time.Minute
+	// Time allowed for a client to send the public key form.
+	keyUploadTimeout = 30 * time.Second
+	maxHeaderBytes   = 64 * 1024
+	// A URL encoded form is at most three times the size of its content.
+	maxKeyFormSize = 3*internal.KEY_MAX_SIZE + 4096
+)
+
+func New(storageProvider storage.StorageProvider, serverConfig *http.Server, opts Options) *Server {
 	if serverConfig == nil {
 		serverConfig = &http.Server{
 			Addr: ":9898",
 		}
 	}
 
+	// Protect against clients that hold connections open without sending anything.
+	// Read and write timeouts for whole requests are not set here, since data
+	// files can be large. Handlers set their own deadlines instead.
+	if serverConfig.ReadHeaderTimeout == 0 {
+		serverConfig.ReadHeaderTimeout = readHeaderTimeout
+	}
+	if serverConfig.IdleTimeout == 0 {
+		serverConfig.IdleTimeout = idleTimeout
+	}
+	if serverConfig.MaxHeaderBytes == 0 {
+		serverConfig.MaxHeaderBytes = maxHeaderBytes
+	}
+
 	return &Server{
 		storage: storageProvider,
 		server:  serverConfig,
 		ctx:     context.Background(),
-		debug:   debug,
+		opts:    opts,
 	}
 }
 
-func (s *Server) Serve() error {
+// Handler returns the HTTP handler serving the application.
+func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	// Register handlers
-	if s.debug {
+	if s.opts.Debug {
 		mux.HandleFunc("/debug/", s.debugHandler)
 	}
 	mux.HandleFunc("/", s.rootHandler)
@@ -53,13 +97,54 @@ func (s *Server) Serve() error {
 	mux.Handle("/metrics", promhttp.Handler())
 
 	// Wrap with metrics middleware
-	s.server.Handler = metrics.HTTPMetricsMiddleware(mux)
+	return metrics.HTTPMetricsMiddleware(securityHeadersMiddleware(mux))
+}
 
+func (s *Server) Serve() error {
+	s.server.Handler = s.Handler()
+
+	if s.opts.TLSCertFile != "" || s.opts.TLSKeyFile != "" {
+		return s.server.ListenAndServeTLS(s.opts.TLSCertFile, s.opts.TLSKeyFile)
+	}
 	return s.server.ListenAndServe()
 }
 
+// securityHeadersMiddleware sets headers that limit what a browser may do
+// with the responses. The pages use inline styles only: no scripts, no
+// external resources.
+func securityHeadersMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		// The URL is the only secret needed to access a file: never leak it.
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Content-Security-Policy",
+			"default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; "+
+				"form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		if r.URL.Path != "/metrics" {
+			h.Set("Cache-Control", "no-store")
+		}
+		if r.TLS != nil {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func (s *Server) debugHandler(w http.ResponseWriter, r *http.Request) {
+	// Debug endpoints are only available to local clients.
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+
 	if r.URL.Path == "/debug/shutdown" {
+		if r.Method != "POST" {
+			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		go func() {
 			time.Sleep(10 * time.Millisecond)
 			s.server.Shutdown(s.ctx)
@@ -94,9 +179,20 @@ func init() {
 }
 
 func (s *Server) processPublicKeyUpload(w http.ResponseWriter, r *http.Request) {
-	r.ParseForm()
-	publicKey := r.FormValue("publicKey")
-	durationStr := r.FormValue("duration")
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(keyUploadTimeout))
+	r.Body = http.MaxBytesReader(w, r.Body, maxKeyFormSize)
+	if err := r.ParseForm(); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			http.Error(w, "Key size exceeds the maximum limit", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, "Invalid request", http.StatusBadRequest)
+		}
+		return
+	}
+	// Only URL encoded forms are accepted: multipart bodies are never parsed.
+	publicKey := r.PostForm.Get("publicKey")
+	durationStr := r.PostForm.Get("duration")
 
 	if publicKey == "" || durationStr == "" {
 		http.Error(w, "Invalid request", http.StatusBadRequest)
@@ -109,34 +205,21 @@ func (s *Server) processPublicKeyUpload(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	/*
-		duration, err := time.ParseDuration(durationStr)
-		if err != nil {
-			http.Error(w, "Invalid duration", http.StatusBadRequest)
-			return
-		}
-
-		var expirationDuration time.Duration = 0
-
-		for _, d := range internal.ServerAvailableDurations {
-			if d == duration {
-				expirationDuration = duration
-			}
-		}
-
-		if expirationDuration == 0 {
-			http.Error(w, "Invalid duration", http.StatusBadRequest)
-			return
-		}
-	*/
 	expirationDuration, ok := durCache[durationStr]
 	if !ok {
 		http.Error(w, "Invalid duration", http.StatusBadRequest)
 		return
 	}
 
-	uuidStr := uuid.New().String()
-	err := s.storage.StoreKey(uuid.MustParse(uuidStr), []byte(publicKey), expirationDuration)
+	// Only store what a client will be able to encrypt for.
+	if _, err := crypto.ParsePublicKey([]byte(publicKey)); err != nil {
+		http.Error(w, "Invalid PGP public key: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	id := uuid.New()
+	uuidStr := id.String()
+	err := s.storage.StoreKey(id, []byte(publicKey), expirationDuration)
 	if err != nil {
 		http.Error(w, "Failed to save the key", http.StatusInternalServerError)
 		return
@@ -156,13 +239,20 @@ func (s *Server) uuidActionHandler(w http.ResponseWriter, r *http.Request) {
 
 	uuidStr, action := parts[0], parts[1]
 
-	if parts[1] == "" {
-		_, _, err := s.storage.RetrieveData(uuid.MustParse(uuidStr))
-		baseTemplate("Download file", infoTemplate(err == nil)).Render(s.ctx, w)
+	uuid, err := uuid.Parse(uuidStr)
+	if err != nil {
+		http.NotFound(w, r)
 		return
 	}
 
-	uuid := uuid.MustParse(uuidStr)
+	if action == "" {
+		data, _, err := s.storage.RetrieveData(uuid)
+		if err == nil {
+			data.Close()
+		}
+		baseTemplate("Download file", infoTemplate(err == nil)).Render(s.ctx, w)
+		return
+	}
 
 	switch action {
 	case "key":
@@ -205,9 +295,31 @@ func (s *Server) downloadPublicKey(w http.ResponseWriter, r *http.Request, uuid 
 }
 
 func (s *Server) uploadDataFile(w http.ResponseWriter, r *http.Request, uuid uuid.UUID) {
-	err := s.storage.StoreData(uuid, r.Body)
+	const tooLarge = "Data file size exceeds the maximum limit"
+
+	body := r.Body
+	if s.opts.MaxUploadSize > 0 {
+		if r.ContentLength > s.opts.MaxUploadSize {
+			http.Error(w, tooLarge, http.StatusRequestEntityTooLarge)
+			return
+		}
+		body = http.MaxBytesReader(w, r.Body, s.opts.MaxUploadSize)
+	}
+	if s.opts.TransferTimeout > 0 {
+		http.NewResponseController(w).SetReadDeadline(time.Now().Add(s.opts.TransferTimeout))
+	}
+
+	err := s.storage.StoreData(uuid, body)
 	if err != nil {
-		http.Error(w, "Failed to open data file for writing", http.StatusInternalServerError)
+		var maxBytesErr *http.MaxBytesError
+		switch {
+		case errors.As(err, &maxBytesErr):
+			http.Error(w, tooLarge, http.StatusRequestEntityTooLarge)
+		case errors.Is(err, storage.ErrKeyNotFound):
+			http.Error(w, err.Error(), http.StatusNotFound)
+		default:
+			http.Error(w, "Failed to open data file for writing", http.StatusInternalServerError)
+		}
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -220,15 +332,22 @@ func (s *Server) downloadDataFile(w http.ResponseWriter, r *http.Request, uuid u
 		http.Error(w, "Failed to read data file", http.StatusNotFound)
 		return
 	}
+	defer data.Close()
+
+	if s.opts.TransferTimeout > 0 {
+		rc := http.NewResponseController(w)
+		rc.SetWriteDeadline(time.Now().Add(s.opts.TransferTimeout))
+		// The deadline would otherwise stay in effect for later requests on the same connection.
+		defer rc.SetWriteDeadline(time.Time{})
+	}
 
 	w.Header().Set("Content-Type", "application/pgp-encrypted")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+uuid.String()+`.gpg"`)
 	w.Header().Set("Content-Length", strconv.FormatInt(length, 10))
 
-	_, err = io.Copy(w, data)
-	if err != nil {
-		fmt.Printf("error: failed to copy data file: %#v\n", err)
-		http.Error(w, "Failed to copy data file", http.StatusInternalServerError)
-		return
+	// The headers are already sent, so a failure here cannot be reported to
+	// the client other than by closing the connection.
+	if _, err = io.Copy(w, data); err != nil {
+		fmt.Printf("error: failed to copy data file: %v\n", err)
 	}
 }

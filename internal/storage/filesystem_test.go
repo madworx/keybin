@@ -1,10 +1,14 @@
 package storage
 
 import (
+	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -176,5 +180,87 @@ func TestFileSystemStorage_getDirPath(t *testing.T) {
 				t.Errorf("FileSystemStorage.getDirPath() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+type failingReader struct{ data io.Reader }
+
+func (r *failingReader) Read(p []byte) (int, error) {
+	if n, err := r.data.Read(p); err != io.EOF {
+		return n, err
+	}
+	return 0, io.ErrUnexpectedEOF
+}
+
+// A failed upload must neither replace nor damage previously stored data.
+func TestFileSystemStorage_StoreDataIsAtomic(t *testing.T) {
+	baseDir := t.TempDir()
+	store, err := NewFileSystemStorage(baseDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	id := uuid.New()
+	if err := store.StoreData(id, strings.NewReader("data")); !errors.Is(err, ErrKeyNotFound) {
+		t.Errorf("StoreData() without key: error = %v, want ErrKeyNotFound", err)
+	}
+	if err := store.StoreKey(id, []byte("key"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StoreData(id, strings.NewReader("first")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StoreData(id, &failingReader{strings.NewReader("partial")}); err == nil {
+		t.Error("StoreData() with failing reader: expected error")
+	}
+
+	data, length, err := store.RetrieveData(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer data.Close()
+	content, _ := io.ReadAll(data)
+	if string(content) != "first" || length != 5 {
+		t.Errorf("RetrieveData() = %q (length %d), want %q", content, length, "first")
+	}
+
+	filepath.Walk(baseDir, func(path string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && strings.HasPrefix(info.Name(), tempFilePrefix) {
+			t.Errorf("temporary file left behind: %s", path)
+		}
+		return nil
+	})
+}
+
+func TestIsExpired(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now()
+	tests := []struct {
+		name    string
+		modTime time.Time
+		want    bool
+	}{
+		{"stored", now.Add(time.Hour), false},
+		{"expired", now.Add(-time.Minute), true},
+		// Files being written have a modification time of "now".
+		{".upload-in-progress", now.Add(-time.Minute), false},
+		{".abandoned", now.Add(-2 * staleTempFileAge), true},
+	}
+	for _, tt := range tests {
+		path := filepath.Join(dir, tt.name)
+		if err := os.WriteFile(path, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, tt.modTime, tt.modTime); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := isExpired(info, now); got != tt.want {
+			t.Errorf("isExpired(%s) = %v, want %v", tt.name, got, tt.want)
+		}
 	}
 }

@@ -40,8 +40,9 @@ GO_FILES := $(shell find . -name '*.go')
 .test-unit: $(GO_FILES)
 	$(GO) test -v ./...
 	@touch $@
-.PHONY: test-unit
+.PHONY: test-unit test
 test-unit: .test-unit
+test: test-unit
 
 .PHONY: test-e2e
 test-e2e:
@@ -83,7 +84,7 @@ lint-all: lint-go lint-robot
 
 .PHONY: lint-go
 lint-go: .lint-go.done ## Run Go code linting
-.lint-go.done: $(GO_SOURCES)
+.lint-go.done: $(GO_FILES)
 		staticcheck ./...
 		@if [ ! -z "$$(gofumpt -d -e .)" ] ; then \
 				echo "gofumpt found issues:" ; \
@@ -96,6 +97,13 @@ lint-go: .lint-go.done ## Run Go code linting
 lint-robot: ## Run Robot Framework linting
 		PYTHONPATH=e2e_tests robot --prerunmodifier resources.GoTestListener.GoTestSuiteBuilder -d e2e_tests/results --dryrun ./e2e_tests
 		robocop check --configure LEN04.max_len=50 --configure LEN06.max_calls=20 ./e2e_tests || true
+
+# Vulnerabilities in the Go standard library and in dependencies, that are
+# reachable from our code. Unlike a Grype directory scan, this takes the Go
+# toolchain version into account.
+.PHONY: vuln-check
+vuln-check: $(TEMPLS_GO) ## Run govulncheck on the Go code
+		govulncheck ./...
 
 # Vulnerability scanning with Grype
 .PHONY: vuln-scan
