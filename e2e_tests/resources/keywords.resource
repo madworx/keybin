@@ -22,7 +22,7 @@ Make Target
 Start Server
     [Documentation]    Starts the server and sets the
     ...   server process to a suite variable.
-    [Arguments]    ${coverage}=${True}    ${server_args}=${EMPTY}
+    [Arguments]    ${coverage}=${True}    @{server_args}
 
     ${suite_basename}=    Get Suite Basename
 
@@ -38,7 +38,7 @@ Start Server
     Create Directory    ${SERVER_DATA_DIR}
 
     ${process}=   Start Process   ${binary}   -debug\=true
-    ...    -storage.filesystem.baseDir\=${SERVER_DATA_DIR}   ${server_args}
+    ...    -storage.filesystem.baseDir\=${SERVER_DATA_DIR}   @{server_args}
     ...    env:GOCOVERDIR=${OUTPUT_DIR}/${suite_basename}-server.coverage.new
     ...    shell=True
 

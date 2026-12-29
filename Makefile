@@ -105,6 +105,14 @@ lint-robot: ## Run Robot Framework linting
 vuln-check: $(TEMPLS_GO) ## Run govulncheck on the Go code
 		govulncheck ./...
 
+# Fuzz the parser for uploaded keys. New inputs that make it fail are saved
+# in internal/crypto/testdata/fuzz, and are then run by "make test" as well.
+FUZZTIME ?= 1m
+.PHONY: fuzz
+fuzz: ## Fuzz the PGP key parser (FUZZTIME=1m per fuzz test)
+		$(GO) test ./internal/crypto -run '^$$' -fuzz '^FuzzParsePublicKey$$' -fuzztime $(FUZZTIME)
+		$(GO) test ./internal/crypto -run '^$$' -fuzz '^FuzzParsePublicKeyPackets$$' -fuzztime $(FUZZTIME)
+
 # Vulnerability scanning with Grype
 .PHONY: vuln-scan
 vuln-scan: ## Run vulnerability scan on source code and dependencies

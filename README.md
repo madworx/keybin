@@ -52,6 +52,9 @@ tamper with the connection) decides who can read the file. The client therefore:
 | `-http.bind` | `:9898` | Address to listen on |
 | `-http.tls.cert`, `-http.tls.key` | | Certificate and private key (PEM). Enables HTTPS |
 | `-http.transferTimeout` | `1h` | Maximum duration of a data file upload or download (`0` = no limit) |
+| `-ratelimit.requests` | `300` | Requests per minute allowed from a single client (`0` = no limit) |
+| `-ratelimit.uploads` | `30` | Uploaded keys and data files per minute allowed from a single client (`0` = no limit) |
+| `-http.trustedProxies` | `127.0.0.0/8,::1` | Addresses or networks (CIDR) of your reverse proxies, comma separated |
 | `-metrics.bind` | | Serve Prometheus metrics on a separate address (plain HTTP), e.g. `127.0.0.1:9899`, instead of at `/metrics` on the main address |
 | `-upload.maxSize` | `1GiB` | Maximum size of an uploaded data file, e.g. `500MB` (`0` = no limit) |
 | `-storage` | `filesystem` | Storage provider (`filesystem` or `dummy`) |
@@ -61,6 +64,12 @@ tamper with the connection) decides who can read the file. The client therefore:
 
 Uploaded keys must be a single ASCII armored OpenPGP public key that can be used
 for encryption; anything else is rejected.
+
+Clients that exceed a rate limit get `429 Too Many Requests`. A client is an
+IPv4 address or an IPv6 /64 network. **Behind a reverse proxy, the proxy must
+be listed in `-http.trustedProxies`** (a proxy on the same host is by default),
+and it must set the `X-Forwarded-For` header. Otherwise all requests appear to
+come from the proxy, and all users share a single allowance.
 
 Keybin is meant to run behind a reverse proxy that terminates TLS (unless
 `-http.tls.*` is used), and limits request rates. Metrics are served at `/metrics` on the same
@@ -121,6 +130,7 @@ Keybin includes integrated vulnerability scanning with [Grype](https://github.co
 
 ```bash
 make vuln-check             # govulncheck: Go code, dependencies and Go standard library
+make fuzz                   # Fuzz the parser for uploaded PGP keys (FUZZTIME=10m for longer)
 make vuln-scan              # Scan source code and dependencies (table output)
 make vuln-scan-json         # Generate JSON vulnerability report  
 ```

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +38,15 @@ type Options struct {
 	// metrics. When empty, the metrics are served at /metrics by the main
 	// listener.
 	MetricsBind string
+	// RequestsPerMinute is the number of requests a single client may make
+	// per minute. Zero means no limit.
+	RequestsPerMinute int
+	// UploadsPerMinute is the number of keys and data files a single client
+	// may upload per minute. Zero means no limit.
+	UploadsPerMinute int
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For header is
+	// used to find the address of the client.
+	TrustedProxies []netip.Prefix
 }
 
 type Server struct {
@@ -44,6 +54,9 @@ type Server struct {
 	server  *http.Server
 	ctx     context.Context
 	opts    Options
+
+	requestLimiter *rateLimiter
+	uploadLimiter  *rateLimiter
 }
 
 const (
@@ -83,6 +96,9 @@ func New(storageProvider storage.StorageProvider, serverConfig *http.Server, opt
 		server:  serverConfig,
 		ctx:     context.Background(),
 		opts:    opts,
+
+		requestLimiter: newRateLimiter(opts.RequestsPerMinute),
+		uploadLimiter:  newRateLimiter(opts.UploadsPerMinute),
 	}
 }
 
@@ -162,8 +178,7 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 
 func (s *Server) debugHandler(w http.ResponseWriter, r *http.Request) {
 	// Debug endpoints are only available to local clients.
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
+	if addr, ok := s.clientAddr(r); !ok || !addr.IsLoopback() {
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
@@ -184,6 +199,10 @@ func (s *Server) debugHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) rootHandler(w http.ResponseWriter, r *http.Request) {
+	if !s.allowRequest(w, r) {
+		return
+	}
+
 	if r.URL.Path == "/" {
 		if r.Method == "GET" {
 			s.serveUploadPage(w)

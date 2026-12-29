@@ -9,8 +9,12 @@ Suite Teardown      Suite Teardown
 
 *** Test Cases ***
 Server: Start
-    [Documentation]    Start server with dummy storage
-    Start Server    coverage=False    server_args=-storage\=dummy
+    [Documentation]    Start server with dummy storage, and without the rate limits
+    ...    that the benchmark would run into
+    Start Server    ${False}
+    ...    -storage\=dummy
+    ...    -ratelimit.requests\=0
+    ...    -ratelimit.uploads\=0
 
 Use instrumented benchmark client to pre-heat the server
     [Documentation]    Use instrumented benchmark client to pre-heat the server
