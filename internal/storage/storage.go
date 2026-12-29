@@ -14,6 +14,8 @@ var (
 	ErrDataNotFound = errors.New("data not found or expired")
 	// Returned when storing something would exceed the total storage capacity.
 	ErrStorageFull = errors.New("storage is full")
+	// Returned when there already is a data file, and it may not be replaced.
+	ErrDataExists = errors.New("data already uploaded")
 )
 
 type StorageProvider interface {

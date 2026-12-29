@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,7 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/madworx/keybin/internal"
+	"github.com/madworx/keybin/internal/crypto"
 	"github.com/madworx/keybin/internal/storage"
 )
 
@@ -241,7 +245,7 @@ func TestStatusPage(t *testing.T) {
 func TestStorageFull(t *testing.T) {
 	baseDir := t.TempDir()
 	key := alicePublicKey(t)
-	store, err := storage.NewFileSystemStorageWithQuota(baseDir, int64(len(key))+10)
+	store, err := storage.NewFileSystemStorageWithQuota(baseDir, 2*4096)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,6 +257,7 @@ func TestStorageFull(t *testing.T) {
 	if resp, _ := do(t, "POST", statusURL+"data", strings.NewReader("0123456789")); resp.StatusCode != http.StatusOK {
 		t.Fatalf("upload within quota: status = %d, want 200", resp.StatusCode)
 	}
+	// The key and the data file take up one block each.
 	if resp, _ := do(t, "POST", statusURL+"data", strings.NewReader("x")); resp.StatusCode != http.StatusInsufficientStorage {
 		t.Errorf("upload over quota: status = %d, want 507", resp.StatusCode)
 	}
@@ -287,5 +292,201 @@ func TestSeparateMetricsListener(t *testing.T) {
 	}
 	if resp, _ := do(t, "GET", metricsServer.URL+"/", nil); resp.StatusCode != http.StatusNotFound {
 		t.Errorf("metrics listener: / status = %d, want 404", resp.StatusCode)
+	}
+}
+
+// encryptFor returns data encrypted for an armored public key.
+func encryptFor(t *testing.T, publicKey []byte, data string) []byte {
+	t.Helper()
+	recipient, err := crypto.ParsePublicKey(publicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var message bytes.Buffer
+	w, err := openpgp.Encrypt(&message, openpgp.EntityList{recipient}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(w, data)
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return message.Bytes()
+}
+
+func TestKeyToken(t *testing.T) {
+	ts, _ := newTestServer(t, Options{KeyToken: "secret"})
+
+	_, page := do(t, "GET", ts.URL+"/", nil)
+	if !strings.Contains(page, `name="token"`) {
+		t.Error("upload page has no field for the access token")
+	}
+
+	post := func(token string) *http.Response {
+		form := url.Values{}
+		form.Set("publicKey", string(alicePublicKey(t)))
+		form.Set("duration", internal.ServerAvailableDurations[0].String())
+		if token != "" {
+			form.Set("token", token)
+		}
+		resp, err := noRedirectClient().PostForm(ts.URL+"/", form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp
+	}
+	for _, token := range []string{"", "wrong", "secre", "secret2"} {
+		if resp := post(token); resp.StatusCode != http.StatusForbidden {
+			t.Errorf("token %q: status = %d, want 403", token, resp.StatusCode)
+		}
+	}
+	if resp := post("secret"); resp.StatusCode != http.StatusSeeOther {
+		t.Errorf("right token: status = %d, want 303", resp.StatusCode)
+	}
+
+	// Without a token configured, there is no field for one.
+	open, _ := newTestServer(t, Options{})
+	if _, page := do(t, "GET", open.URL+"/", nil); strings.Contains(page, `name="token"`) {
+		t.Error("upload page asks for a token that is not required")
+	}
+}
+
+func TestRequireEncryptedData(t *testing.T) {
+	ts, _ := newTestServer(t, Options{RequireEncryptedData: true})
+	key := alicePublicKey(t)
+	_, statusURL := uploadKey(t, ts, key)
+
+	other, err := openpgp.NewEntity("Mallory", "", "mallory@example.com", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var otherKey bytes.Buffer
+	armorWriter, _ := armor.Encode(&otherKey, openpgp.PublicKeyType, nil)
+	other.Serialize(armorWriter)
+	armorWriter.Close()
+
+	for name, data := range map[string][]byte{
+		"empty":             nil,
+		"plain text":        []byte("MZ this is not pgp"),
+		"for another key":   encryptFor(t, otherKey.Bytes(), "secret"),
+		"public key":        key,
+		"truncated message": encryptFor(t, key, "secret")[:10],
+	} {
+		if resp, _ := do(t, "POST", statusURL+"data", bytes.NewReader(data)); resp.StatusCode != http.StatusBadRequest {
+			t.Errorf("%s: status = %d, want 400", name, resp.StatusCode)
+		}
+	}
+	if resp, _ := do(t, "GET", statusURL+"data", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("after rejected uploads: status = %d, want 404", resp.StatusCode)
+	}
+
+	message := encryptFor(t, key, strings.Repeat("secret ", 100_000))
+	if resp, body := do(t, "POST", statusURL+"data", bytes.NewReader(message)); resp.StatusCode != http.StatusOK {
+		t.Fatalf("encrypted message: status = %d (%s), want 200", resp.StatusCode, body)
+	}
+	if _, body := do(t, "GET", statusURL+"data", nil); body != string(message) {
+		t.Error("downloaded file differs from the uploaded message")
+	}
+
+	// ASCII armored messages are accepted as well.
+	_, statusURL = uploadKey(t, ts, key)
+	var armored bytes.Buffer
+	armorWriter, _ = armor.Encode(&armored, "PGP MESSAGE", nil)
+	armorWriter.Write(encryptFor(t, key, "secret"))
+	armorWriter.Close()
+	if resp, body := do(t, "POST", statusURL+"data", &armored); resp.StatusCode != http.StatusOK {
+		t.Errorf("armored message: status = %d (%s), want 200", resp.StatusCode, body)
+	}
+}
+
+func TestWriteOnce(t *testing.T) {
+	baseDir := t.TempDir()
+	store, err := storage.NewFileSystemStorage(baseDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.WriteOnce = true
+	ts := httptest.NewServer(New(store, nil, Options{WriteOnce: true}).Handler())
+	defer ts.Close()
+	defer store.Close()
+
+	_, statusURL := uploadKey(t, ts, alicePublicKey(t))
+	if resp, _ := do(t, "POST", statusURL+"data", strings.NewReader("first")); resp.StatusCode != http.StatusOK {
+		t.Fatalf("first upload: status = %d, want 200", resp.StatusCode)
+	}
+	if resp, _ := do(t, "POST", statusURL+"data", strings.NewReader("second")); resp.StatusCode != http.StatusConflict {
+		t.Errorf("second upload: status = %d, want 409", resp.StatusCode)
+	}
+	if _, body := do(t, "GET", statusURL+"data", nil); body != "first" {
+		t.Errorf("data = %q, want the first upload", body)
+	}
+}
+
+func TestUploadBytesPerDay(t *testing.T) {
+	ts, _ := newTestServer(t, Options{UploadBytesPerDay: 1000})
+	key := alicePublicKey(t)
+
+	_, statusURL := uploadKey(t, ts, key)
+	if resp, _ := do(t, "POST", statusURL+"data", strings.NewReader(strings.Repeat("x", 800))); resp.StatusCode != http.StatusOK {
+		t.Fatalf("upload within allowance: status = %d, want 200", resp.StatusCode)
+	}
+	_, statusURL = uploadKey(t, ts, key)
+	resp, _ := do(t, "POST", statusURL+"data", strings.NewReader(strings.Repeat("x", 800)))
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Errorf("upload over allowance: status = %d, want 429", resp.StatusCode)
+	}
+	if resp.Header.Get("Retry-After") == "" {
+		t.Error("no Retry-After header")
+	}
+	if resp, _ := do(t, "GET", statusURL+"data", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("rejected upload was stored: status = %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestNoMetrics(t *testing.T) {
+	ts, _ := newTestServer(t, Options{NoMetrics: true})
+	if resp, _ := do(t, "GET", ts.URL+"/metrics", nil); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("status = %d, want 404", resp.StatusCode)
+	}
+}
+
+func TestLogPath(t *testing.T) {
+	const id = "0b0e4b3c-6f0d-4c59-9a55-3c1f0d2f6b11"
+	for path, want := range map[string]string{
+		"/":                 `"/"`,
+		"/" + id + "/":      "/0b0e4b3c…/",
+		"/" + id + "/data":  "/0b0e4b3c…/data",
+		"/" + id + "/key":   "/0b0e4b3c…/key",
+		"/" + id + "/other": "(other)",
+		"/a\nb":             "(other)",
+		"/debug/x\ny":       `"/debug/x\ny"`,
+	} {
+		if got := logPath(path); got != want {
+			t.Errorf("logPath(%q) = %s, want %s", path, got, want)
+		}
+		if strings.Contains(logPath(path), id) {
+			t.Errorf("logPath(%q) contains the whole UUID", path)
+		}
+	}
+}
+
+func TestRequestLog(t *testing.T) {
+	var output bytes.Buffer
+	log.SetOutput(&output)
+	defer log.SetOutput(os.Stderr)
+
+	ts, _ := newTestServer(t, Options{LogRequests: true})
+	_, statusURL := uploadKey(t, ts, alicePublicKey(t))
+	do(t, "GET", statusURL+"key", nil)
+
+	logged := output.String()
+	for _, want := range []string{"client=127.0.0.1 method=POST path=\"/\" status=303", "method=GET path=/", "…/key status=200"} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("log does not contain %q:\n%s", want, logged)
+		}
+	}
+	if id := strings.Trim(strings.TrimPrefix(statusURL, ts.URL), "/"); strings.Contains(logged, id) {
+		t.Error("log contains the whole UUID")
 	}
 }

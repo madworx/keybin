@@ -37,7 +37,8 @@ Start Server
     Remove Directory    ${SERVER_DATA_DIR}    recursive=True
     Create Directory    ${SERVER_DATA_DIR}
 
-    ${process}=   Start Process   ${binary}   -debug\=true
+    # The tests read the metrics from the main listener
+    ${process}=   Start Process   ${binary}   -debug\=true   -metrics.bind\=main
     ...    -storage.filesystem.baseDir\=${SERVER_DATA_DIR}   @{server_args}
     ...    env:GOCOVERDIR=${OUTPUT_DIR}/${suite_basename}-server.coverage.new
     ...    shell=True

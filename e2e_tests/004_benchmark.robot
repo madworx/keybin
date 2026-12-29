@@ -9,12 +9,17 @@ Suite Teardown      Suite Teardown
 
 *** Test Cases ***
 Server: Start
-    [Documentation]    Start server with dummy storage, and without the rate limits
-    ...    that the benchmark would run into
+    [Documentation]    Start server with dummy storage, and without the limits and
+    ...    checks that the benchmark would run into: it uploads the same
+    ...    placeholder data over and over
     Start Server    ${False}
     ...    -storage\=dummy
     ...    -ratelimit.requests\=0
     ...    -ratelimit.uploads\=0
+    ...    -ratelimit.uploadBytes\=0
+    ...    -upload.allowAnyData
+    ...    -upload.allowOverwrite
+    ...    -log.requests\=false
 
 Use instrumented benchmark client to pre-heat the server
     [Documentation]    Use instrumented benchmark client to pre-heat the server

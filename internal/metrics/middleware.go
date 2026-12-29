@@ -34,9 +34,9 @@ func (rw *responseWriter) Unwrap() http.ResponseWriter {
 	return rw.ResponseWriter
 }
 
-// normalizeMethod keeps the number of distinct label values bounded: clients
+// NormalizeMethod keeps the number of distinct label values bounded: clients
 // can send any string as the request method.
-func normalizeMethod(method string) string {
+func NormalizeMethod(method string) string {
 	switch method {
 	case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch,
 		http.MethodDelete, http.MethodOptions:
@@ -64,7 +64,7 @@ func HTTPMetricsMiddleware(next http.Handler) http.Handler {
 		duration := time.Since(start)
 		endpoint := normalizeEndpoint(r.URL.Path)
 		status := strconv.Itoa(wrapped.statusCode)
-		method := normalizeMethod(r.Method)
+		method := NormalizeMethod(r.Method)
 
 		HTTPRequestDuration.WithLabelValues(method, endpoint, status).Observe(duration.Seconds())
 		HTTPRequestsTotal.WithLabelValues(method, endpoint, status).Inc()

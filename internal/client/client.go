@@ -126,7 +126,12 @@ func EncryptAndUpload(dataURL, filename string, recipient *openpgp.Entity, compr
 	progressBar.Set(pb.Bytes, true)
 	proxyReader := progressBar.NewProxyReader(inFile)
 
-	config := &packet.Config{DefaultCompressionAlgo: packet.CompressionNone}
+	// AES-256 is used when the key of the recipient supports it, as all
+	// current OpenPGP implementations do.
+	config := &packet.Config{
+		DefaultCipher:          packet.CipherAES256,
+		DefaultCompressionAlgo: packet.CompressionNone,
+	}
 	if compress {
 		config.DefaultCompressionAlgo = packet.CompressionZIP
 		config.CompressionConfig = &packet.CompressionConfig{Level: 9}

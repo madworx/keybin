@@ -17,7 +17,6 @@
         "a-h.templ@0.0.35",
         "anthropic.claude-code@2.1.358",
         "d-biehl.robotcode@2.9.0",
-        "github.vscode-github-actions@0.32.3",
         "golang.go@0.60.0",
         "ms-azuretools.vscode-docker@2.0.0",
         "ms-python.python@2026.14.0",

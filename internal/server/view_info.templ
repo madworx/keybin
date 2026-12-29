@@ -70,7 +70,7 @@ templ infoTemplate(downloadAvailable bool, fingerprint string) {
 	}
 }
 
-templ uploadTemplate(availableDurations []time.Duration) {
+templ uploadTemplate(availableDurations []time.Duration, tokenRequired bool) {
 	<h1>Upload your PGP public key</h1>
 	<form method="post">
 		<label for="publicKey">PGP public key:</label>
@@ -85,6 +85,12 @@ templ uploadTemplate(availableDurations []time.Duration) {
 			}
 		</select>
 		<br/>
+		if tokenRequired {
+			<label for="token">Access token:</label>
+			<br/>
+			<input id="token" name="token" type="password" autocomplete="off" required/>
+			<br/>
+		}
 		<input id="submit" type="submit" value="Submit"/>
 	</form>
 }

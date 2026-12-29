@@ -52,9 +52,22 @@ RUN arch="$(dpkg --print-architecture)" \
     && rm /tmp/node.tar.xz \
     && node --version && npm --version
 
-# Install Grype vulnerability scanner
-ARG GRYPE_VERSION=v0.124.0
-RUN curl -sSfL "https://raw.githubusercontent.com/anchore/grype/${GRYPE_VERSION}/install.sh" | sh -s -- -b /usr/local/bin "${GRYPE_VERSION}"
+# Grype vulnerability scanner, from the release archive. Checksums are found in
+# https://github.com/anchore/grype/releases/download/v<version>/grype_<version>_checksums.txt
+ARG GRYPE_VERSION=0.124.0
+ARG GRYPE_SHA256_AMD64=eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe
+ARG GRYPE_SHA256_ARM64=aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145
+RUN arch="$(dpkg --print-architecture)" \
+    && case "${arch}" in \
+        amd64) sha256="${GRYPE_SHA256_AMD64}" ;; \
+        arm64) sha256="${GRYPE_SHA256_ARM64}" ;; \
+        *) echo "unsupported architecture: ${arch}" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL -o /tmp/grype.tar.gz "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_${arch}.tar.gz" \
+    && echo "${sha256}  /tmp/grype.tar.gz" | sha256sum --check --quiet \
+    && tar -C /usr/local/bin -xzf /tmp/grype.tar.gz --no-same-owner grype \
+    && rm /tmp/grype.tar.gz \
+    && grype version
 
 # Use a virtualenv, since pip cannot upgrade Python packages installed by Debian
 RUN python3 -m venv /opt/venv

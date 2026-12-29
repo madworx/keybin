@@ -269,7 +269,7 @@ func TestIsExpired(t *testing.T) {
 
 func TestFileSystemStorage_Quota(t *testing.T) {
 	baseDir := t.TempDir()
-	store, err := NewFileSystemStorageWithQuota(baseDir, 20)
+	store, err := NewFileSystemStorageWithQuota(baseDir, 2*blockSize)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,8 @@ func TestFileSystemStorage_Quota(t *testing.T) {
 	if err := store.StoreKey(id, []byte("0123456789"), time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.StoreKey(uuid.New(), []byte("0123456789X"), time.Hour); !errors.Is(err, ErrStorageFull) {
+	// A file is accounted as whole blocks, so two keys and a data file do not fit.
+	if err := store.StoreKey(uuid.New(), make([]byte, blockSize+1), time.Hour); !errors.Is(err, ErrStorageFull) {
 		t.Errorf("StoreKey() over quota: error = %v, want ErrStorageFull", err)
 	}
 
@@ -290,8 +291,8 @@ func TestFileSystemStorage_Quota(t *testing.T) {
 	if err := store.StoreData(id, strings.NewReader("abc")); !errors.Is(err, ErrStorageFull) {
 		t.Errorf("StoreData() over quota: error = %v, want ErrStorageFull", err)
 	}
-	if got := store.UsedSize(); got != 20 {
-		t.Errorf("UsedSize() after rejected upload = %d, want 20", got)
+	if got := store.UsedSize(); got != 2*blockSize {
+		t.Errorf("UsedSize() after rejected upload = %d, want %d", got, 2*blockSize)
 	}
 	data, _, err := store.RetrieveData(id)
 	if err != nil {
@@ -305,13 +306,13 @@ func TestFileSystemStorage_Quota(t *testing.T) {
 
 	// Existing files count towards the quota after a restart.
 	store.Close()
-	reopened, err := NewFileSystemStorageWithQuota(baseDir, 20)
+	reopened, err := NewFileSystemStorageWithQuota(baseDir, 2*blockSize)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if got := reopened.UsedSize(); got != 20 {
-		t.Errorf("UsedSize() after reopening = %d, want 20", got)
+	if got := reopened.UsedSize(); got != 2*blockSize {
+		t.Errorf("UsedSize() after reopening = %d, want %d", got, 2*blockSize)
 	}
 
 	// Removing an expired file frees its space.
@@ -325,8 +326,8 @@ func TestFileSystemStorage_Quota(t *testing.T) {
 	if err := reopened.removeExpired(dataPath); err != nil {
 		t.Fatal(err)
 	}
-	if got := reopened.UsedSize(); got != 10 {
-		t.Errorf("UsedSize() after removal = %d, want 10", got)
+	if got := reopened.UsedSize(); got != blockSize {
+		t.Errorf("UsedSize() after removal = %d, want %d", got, blockSize)
 	}
 	if err := reopened.StoreData(id, strings.NewReader("0123456789")); err != nil {
 		t.Errorf("StoreData() after space was freed: %v", err)
@@ -382,10 +383,91 @@ func TestFileSystemStorage_CleanupAtStartup(t *testing.T) {
 			t.Errorf("%s: exists = %v, want %v", file.name, exists, file.wantKept)
 		}
 		if file.wantKept {
-			kept += 10
+			kept += blockSize
 		}
 	}
 	if got := store.UsedSize(); got != kept {
 		t.Errorf("UsedSize() = %d, want %d", got, kept)
+	}
+}
+
+func TestFileSystemStorage_WriteOnce(t *testing.T) {
+	store, err := NewFileSystemStorage(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	store.WriteOnce = true
+
+	id := uuid.New()
+	if err := store.StoreKey(id, []byte("key"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StoreData(id, strings.NewReader("first")); err != nil {
+		t.Fatal(err)
+	}
+	used := store.UsedSize()
+	if err := store.StoreData(id, strings.NewReader("second")); !errors.Is(err, ErrDataExists) {
+		t.Errorf("second StoreData() error = %v, want ErrDataExists", err)
+	}
+	if got := store.UsedSize(); got != used {
+		t.Errorf("UsedSize() after rejected upload = %d, want %d", got, used)
+	}
+	data, _, err := store.RetrieveData(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	content, _ := io.ReadAll(data)
+	data.Close()
+	if string(content) != "first" {
+		t.Errorf("data = %q, want the first upload", content)
+	}
+	entries, _ := os.ReadDir(store.getDirPath(id))
+	if len(entries) != 2 {
+		t.Errorf("directory holds %d files, want the key and the data file only", len(entries))
+	}
+}
+
+// The directories of removed files are removed too, but never directories
+// that the storage did not create.
+func TestFileSystemStorage_PrunesEmptyDirs(t *testing.T) {
+	baseDir := t.TempDir()
+	past := time.Now().Add(-time.Hour)
+	expired := filepath.Join(baseDir, "0b0/e4b/3c/0b0e4b3c-6f0d-4c59-9a55-3c1f0d2f6b11.key")
+	for _, dir := range []string{filepath.Dir(expired), filepath.Join(baseDir, "notes"), filepath.Join(baseDir, "0b0/other")} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(expired, []byte("key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(expired, past, past); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := NewFileSystemStorage(baseDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	id := uuid.New()
+	if err := store.StoreKey(id, []byte("key"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	store.cleanupOnce()
+
+	for path, want := range map[string]bool{
+		filepath.Join(baseDir, "0b0/e4b"):   false,
+		filepath.Join(baseDir, "0b0"):       true, // still holds "other"
+		filepath.Join(baseDir, "0b0/other"): true,
+		filepath.Join(baseDir, "notes"):     true,
+		store.getDirPath(id):                true,
+	} {
+		_, err := os.Stat(path)
+		if exists := err == nil; exists != want {
+			t.Errorf("%s: exists = %v, want %v", path, exists, want)
+		}
 	}
 }

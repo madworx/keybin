@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
 )
 
 func LoadPublicKey(keyData []byte) (openpgp.EntityList, error) {
@@ -100,4 +102,46 @@ func FormatFingerprint(fingerprint string) string {
 		b.WriteRune(r)
 	}
 	return b.String()
+}
+
+// MessageHeaderSize is how much of the beginning of a message
+// CheckEncryptedFor needs to see.
+const MessageHeaderSize = 64 * 1024
+
+const messageHeader = "-----BEGIN PGP MESSAGE-----"
+
+// CheckEncryptedFor checks that data is the beginning of an OpenPGP message
+// (binary or ASCII armored) that is encrypted for one of the encryption keys
+// of the recipient. Only the packets that say who can decrypt the message are
+// read. What is inside can only be seen by the owner of the key.
+func CheckEncryptedFor(data []byte, recipient *openpgp.Entity) error {
+	reader := io.Reader(bytes.NewReader(data))
+	if trimmed := bytes.TrimLeft(data, " \t\r\n"); bytes.HasPrefix(trimmed, []byte(messageHeader)) {
+		block, err := armor.Decode(bytes.NewReader(trimmed))
+		if err != nil {
+			return errors.New("malformed ASCII armor")
+		}
+		reader = block.Body
+	}
+
+	keyIDs := map[uint64]bool{recipient.PrimaryKey.KeyId: true}
+	for _, subkey := range recipient.Subkeys {
+		keyIDs[subkey.PublicKey.KeyId] = true
+	}
+
+	// A message begins with one "encrypted session key" packet for each recipient.
+	for count := 0; count < 100; count++ {
+		p, err := packet.Read(reader)
+		if err != nil {
+			break
+		}
+		encryptedKey, ok := p.(*packet.EncryptedKey)
+		if !ok {
+			break
+		}
+		if keyIDs[encryptedKey.KeyId] {
+			return nil
+		}
+	}
+	return errors.New("no encrypted session key for this key found")
 }

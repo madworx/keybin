@@ -55,8 +55,14 @@ tamper with the connection) decides who can read the file. The client therefore:
 | `-ratelimit.requests` | `300` | Requests per minute allowed from a single client (`0` = no limit) |
 | `-ratelimit.uploads` | `30` | Uploaded keys and data files per minute allowed from a single client (`0` = no limit) |
 | `-http.trustedProxies` | `127.0.0.0/8,::1` | Addresses or networks (CIDR) of your reverse proxies, comma separated |
-| `-metrics.bind` | | Serve Prometheus metrics on a separate address (plain HTTP), e.g. `127.0.0.1:9899`, instead of at `/metrics` on the main address |
+| `-ratelimit.uploadBytes` | `4GiB` | Total size of the data files a single client may upload per day (`0` = no limit) |
+| `-metrics.bind` | `127.0.0.1:9899` | Address serving Prometheus metrics at `/metrics` (plain HTTP). `main` serves them on the main address, `off` turns them off |
+| `-keys.tokenFile` | | File with an access token that is required to upload a public key. Can also be given in the environment variable `KEYBIN_KEY_TOKEN` |
 | `-upload.maxSize` | `1GiB` | Maximum size of an uploaded data file, e.g. `500MB` (`0` = no limit) |
+| `-upload.allowAnyData` | `false` | Accept data files that are not OpenPGP messages encrypted for the uploaded key |
+| `-upload.allowOverwrite` | `false` | Allow the data file of a key to be replaced by a new upload |
+| `-log.requests` | `true` | Log every request (client address, method, shortened path, status) |
+| `-http.shutdownTimeout` | `30s` | Time to wait for transfers in progress when the server is stopped (SIGINT, SIGTERM) |
 | `-storage` | `filesystem` | Storage provider (`filesystem` or `dummy`) |
 | `-storage.maxTotalSize` | `10GiB` | Maximum total size of everything stored; uploads are rejected with 507 when full (`0` = no limit) |
 | `-storage.filesystem.baseDir` | `./.data` | Directory for stored keys and data files (must exist) |
@@ -65,6 +71,22 @@ tamper with the connection) decides who can read the file. The client therefore:
 Uploaded keys must be a single ASCII armored OpenPGP public key that can be used
 for encryption; anything else is rejected.
 
+**Set an access token on any server that others can reach.** Without one,
+anyone can upload keys and fill the storage with files that stay until they
+expire, up to three weeks. With `-keys.tokenFile`, the upload page asks for
+the token; give it to the people who are to receive files. Senders never need
+it. The other limits only slow misuse down:
+
+- A data file must be an OpenPGP message (binary or ASCII armored) encrypted
+  for the uploaded key. Only the beginning of the file can be checked: what is
+  inside is known only to the owner of the key.
+- Each key gets one data file. Further uploads are rejected with `409 Conflict`,
+  so that someone who gets hold of the link cannot replace the file.
+- The storage quota counts whole 4 KiB blocks per file, as the file system does.
+
+The request log holds the first eight characters of each UUID only, since the
+UUID is all it takes to download a file.
+
 Clients that exceed a rate limit get `429 Too Many Requests`. A client is an
 IPv4 address or an IPv6 /64 network. **Behind a reverse proxy, the proxy must
 be listed in `-http.trustedProxies`** (a proxy on the same host is by default),
@@ -72,26 +94,31 @@ and it must set the `X-Forwarded-For` header. Otherwise all requests appear to
 come from the proxy, and all users share a single allowance.
 
 Keybin is meant to run behind a reverse proxy that terminates TLS (unless
-`-http.tls.*` is used), and limits request rates. Metrics are served at `/metrics` on the same
-port as everything else by default: either restrict access to that path in the
-proxy, or move them to an address of their own with `-metrics.bind`.
+`-http.tls.*` is used), and limits request rates. Metrics are served on an
+address of their own, which by default can only be reached from the same host.
+With `-metrics.bind=main` they are served at `/metrics` on the main address:
+then restrict access to that path in the proxy.
+
+Never use `-debug` on a server that others can reach: its endpoints are
+limited to local clients, and the clients of a reverse proxy on the same host
+that does not set `X-Forwarded-For` look like local clients.
 
 ## API Endpoints
 
 - `GET /` - Upload page (submit public key)
-- `POST /` - Create new key (returns redirect to `/<uuid>/`)
+- `POST /` - Create new key (returns redirect to `/<uuid>/`). Form fields: `publicKey`, `duration`, and `token` if the server requires one
 - `GET /<uuid>/` - Status page for a key, showing its fingerprint
 - `GET /<uuid>/key` - Download public key
-- `POST /<uuid>/data` - Upload encrypted data file
+- `POST /<uuid>/data` - Upload encrypted data file (once per key)
 - `GET /<uuid>/data` - Download encrypted data file
-- `GET /metrics` - Prometheus metrics (on a separate address with `-metrics.bind`)
+- `GET /metrics` - Prometheus metrics (on the address given by `-metrics.bind`)
 
 ## Design Decisions
 
 1. **Public keys are immutable** - Once uploaded, a key cannot be updated for a given UUID
-2. **Data files are mutable** - Files can be updated/replaced while the key is valid (enables corrections)
+2. **Data files are write-once** - A key gets one file, so that nobody else with the link can replace it. For a correction, upload a new key (or run the server with `-upload.allowOverwrite`)
 3. **Multiple key downloads allowed** - Prevents UX issues from temporary network failures, though theoretically enables timing attacks (low risk with UUIDs)
-4. **Automatic expiration** - All data is deleted after the specified time period (1-30 days)
+4. **Automatic expiration** - All data is deleted after the specified time period (3 hours to 3 weeks)
 
 ## Development
 
@@ -157,7 +184,8 @@ Everything the build downloads is pinned, so updates are explicit changes:
 | Python packages | `e2e_tests/resources/requirements.txt` (hashes) | Edit `requirements.in`, then run the `pip-compile` command at the top of that file |
 | Node.js | `.devcontainer/Dockerfile` (version + checksum) | Checksums in `SHASUMS256.txt` of the release |
 | Dev container base image | `.devcontainer/Dockerfile` (digest) | `docker buildx imagetools inspect <image>:<tag>` |
-| Grype, govulncheck, staticcheck, gofumpt, air, agg | `install-deps.sh`, `.devcontainer/Dockerfile` | Change the version (and checksum for agg) |
+| Grype, agg | `install-deps.sh`, `.devcontainer/Dockerfile` (version + checksum) | Checksums in the checksums file of the release |
+| govulncheck, staticcheck, gofumpt, air | `install-deps.sh` | Change the version (verified by the Go checksum database) |
 
 ### Project Structure
 
